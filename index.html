@@ -85,12 +85,7 @@ label.switch input{width:20px;height:20px}
 #toast.show{transform:translateX(-50%) translateY(0)}
 .spin{animation:spin 1s linear infinite;display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
-#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center}
-#sheet.open{display:flex}
-.sheet{background:var(--card);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:80vh;overflow-y:auto}
-.sheet .opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-bottom:8px;background:var(--card2)}
-.sheet .opt.on{outline:2px solid var(--gold)}
-.sheet h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:16px 0 8px}
+
 .ok{color:#6ee7a0}
 @media (max-width:520px){.thumb{width:128px}.vt{font-size:14px}}
 </style>
@@ -106,13 +101,12 @@ label.switch input{width:20px;height:20px}
 </header>
 <main id="main"></main>
 <div id="toast"></div>
-<div id="sheet"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', clientId:'', later:[], playlists:[], push:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], push:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -361,88 +355,7 @@ function syncPush(){
   }, 800);
 }
 
-/* ---------- À voir + playlists YouTube (connexion Google) ---------- */
-const GKEY = 'monfil_gtok';
-let gTok = null, gExp = 0, gClient = null, gPending = null;
-try { const t = JSON.parse(localStorage.getItem(GKEY)); if (t && t.exp > Date.now()){ gTok = t.tok; gExp = t.exp; } } catch(e){}
-const gValid = () => gTok && Date.now() < gExp;
-function initGoogle(){
-  if (!S.clientId || gClient) return;
-  const start = () => {
-    try {
-      gClient = google.accounts.oauth2.initTokenClient({
-        client_id:S.clientId,
-        scope:'https://www.googleapis.com/auth/youtube',
-        callback: res => {
-          if (res.error){ gPending = null; toast('Connexion Google refusée'); return; }
-          gTok = res.access_token; gExp = Date.now() + (res.expires_in - 60) * 1000;
-          try { localStorage.setItem(GKEY, JSON.stringify({tok:gTok, exp:gExp})); } catch(e){}
-          const f = gPending; gPending = null; if (f) f();
-        },
-        error_callback: () => { gPending = null; toast('Connexion Google annulée'); },
-      });
-    } catch(e){ toast('Client ID Google invalide'); }
-  };
-  if (window.google?.accounts?.oauth2) return start();
-  const sc = document.createElement('script');
-  sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = start;
-  sc.onerror = () => toast('Impossible de charger la connexion Google');
-  document.head.appendChild(sc);
-}
-function withGoogle(fn){
-  if (gValid()) return fn();
-  if (!S.clientId){ toast('Ajoute ton Client ID Google dans Réglages'); return; }
-  if (!gClient){ initGoogle(); toast('Connexion Google en préparation, réessaie dans 2 secondes'); return; }
-  gPending = fn;
-  gClient.requestAccessToken();
-}
-function gLogout(){
-  if (gTok && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(gTok, () => {});
-  gTok = null; gExp = 0; localStorage.removeItem(GKEY); S.playlists = []; save();
-}
-async function gApi(method, path, params, body){
-  const u = new URL(API + path);
-  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  const r = await fetch(u.toString(), {method, headers:{Authorization:'Bearer ' + gTok, ...(body ? {'Content-Type':'application/json'} : {})}, body:body ? JSON.stringify(body) : undefined});
-  const j = await r.json().catch(() => ({}));
-  if (r.status === 401){ gTok = null; localStorage.removeItem(GKEY); throw new Error('Session Google expirée, réessaie'); }
-  if (!r.ok || j.error){
-    const reason = j.error?.errors?.[0]?.reason;
-    if (reason === 'quotaExceeded') throw new Error('Quota Google du jour épuisé (environ 200 ajouts par jour)');
-    if (reason === 'youtubeSignupRequired') throw new Error('Ce compte Google n’a pas de chaîne YouTube');
-    throw new Error(j.error?.message || ('Erreur ' + r.status));
-  }
-  return j;
-}
-async function loadPlaylists(){
-  let items = [], page = '';
-  do {
-    const j = await gApi('GET', 'playlists', {part:'snippet', mine:'true', maxResults:50, ...(page ? {pageToken:page} : {})});
-    items.push(...(j.items || []).map(i => ({id:i.id, title:i.snippet.title})));
-    page = j.nextPageToken || '';
-  } while (page && items.length < 200);
-  S.playlists = items; save();
-}
-function addToPlaylist(pl, vid){
-  const name = S.playlists.find(p => p.id === pl)?.title || 'la playlist';
-  withGoogle(async () => {
-    try {
-      await gApi('POST', 'playlistItems', {part:'snippet'}, {snippet:{playlistId:pl, resourceId:{kind:'youtube#video', videoId:vid}}});
-      toast('Ajoutée à « ' + name + ' » ✔'); closeSheet();
-    } catch(e){ toast(e.message); }
-  });
-}
-function newPlaylist(vid){
-  const name = prompt('Nom de la nouvelle playlist :');
-  if (!name || !name.trim()) return;
-  withGoogle(async () => {
-    try {
-      const j = await gApi('POST', 'playlists', {part:'snippet,status'}, {snippet:{title:name.trim()}, status:{privacyStatus:'private'}});
-      S.playlists.unshift({id:j.id, title:j.snippet.title}); save();
-      addToPlaylist(j.id, vid);
-    } catch(e){ toast(e.message); }
-  });
-}
+/* ---------- Liste « À voir » (dans le site) ---------- */
 function findVideo(id){
   for (const list of Object.values(S.videos)){ const v = list.find(x => x.id === id); if (v) return v; }
   return S.later.find(x => x.id === id);
@@ -458,32 +371,11 @@ function toggleLater(id){
   }
   save(); render();
 }
-let sheetVid = null;
-function openSheet(vid){ sheetVid = vid; renderSheet(); $('#sheet').classList.add('open'); }
-function closeSheet(){ sheetVid = null; $('#sheet').classList.remove('open'); }
-function renderSheet(){
-  const v = findVideo(sheetVid); if (!v) return closeSheet();
-  let h = `<div class="sheet"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><strong style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.title)}</strong><button class="icon" data-act="sheetClose">✕</button></div>
-    <h3>Dans ton site</h3>
-    <button class="opt ${inLater(v.id) ? 'on' : ''}" data-act="later" data-id="${esc(v.id)}">🕒 À voir ${inLater(v.id) ? '<span class="ok">✓ ajoutée</span>' : ''}</button>
-    <h3>Playlists YouTube</h3>`;
-  if (!S.clientId) h += `<p class="muted small">Pour ajouter à tes playlists YouTube, configure la connexion Google dans Réglages.</p>`;
-  else {
-    if (!S.playlists.length) h += `<button class="opt" data-act="plRefresh">🔑 Se connecter à Google et charger mes playlists</button>`;
-    else {
-      h += S.playlists.map(p => `<button class="opt" data-act="addPl" data-id="${esc(p.id)}">📁 ${esc(p.title)}</button>`).join('');
-      h += `<button class="opt" data-act="plRefresh">↻ Actualiser la liste</button>`;
-    }
-    h += `<button class="opt" data-act="newPl">＋ Nouvelle playlist</button>
-      <p class="muted small">La playlist « À regarder plus tard » de YouTube ne peut pas être modifiée par les sites (règle de Google).</p>`;
-  }
-  $('#sheet').innerHTML = h + '</div>';
-}
 function videoCard(v, chTitle, mode){
   const isNew = mode === 'feed' && !S.seen[v.id];
   const btn = mode === 'later'
     ? `<button class="addbtn" data-act="unlater" data-id="${esc(v.id)}" title="Retirer">✕</button>`
-    : `<button class="addbtn ${inLater(v.id) ? 'on' : ''}" data-act="save" data-id="${esc(v.id)}" title="Ajouter à…">${inLater(v.id) ? '🕒' : '＋'}</button>`;
+    : `<button class="addbtn ${inLater(v.id) ? 'on' : ''}" data-act="later" data-id="${esc(v.id)}" title="${inLater(v.id) ? 'Retirer de À voir' : 'Ajouter à À voir'}">${inLater(v.id) ? '🕒' : '＋'}</button>`;
   return `<div class="video ${isNew ? 'new' : ''}"><a class="vlink" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
     <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge">NOUVEAU</span>' : ''}</div>
     <div class="info"><div class="vt">${esc(v.title)}</div>
@@ -509,7 +401,6 @@ function render(){
   $('#tabs').innerHTML = [['feed', 'Nouveautés' + (n ? `<span class="count">${n}</span>` : '')], ['later', 'À voir' + (S.later.length ? `<span class="count" style="background:var(--card2)">${S.later.length}</span>` : '')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
     .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
   $('#main').innerHTML = tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
-  if (sheetVid) renderSheet();
 }
 
 function renderFeed(){
@@ -628,23 +519,6 @@ function renderSettings(){
     </select></div>
     <p class="small" id="quotaInfo">${quotaText()}</p>
     ${!S.push && notifSupported ? `<label class="switch" style="margin-top:10px"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Notifs simples tant que le site est ouvert</label>` : ''}</section>
-  <section class="card"><h2>Playlists YouTube (connexion Google)</h2>
-    <p class="muted small">Pour ajouter des vidéos à tes playlists YouTube avec le bouton ＋. Environ 200 ajouts possibles par jour.</p>
-    <div class="row"><input id="clientInput" value="${esc(S.clientId)}" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" autocapitalize="off">
-    <button data-act="saveClient">Enregistrer</button></div>
-    ${S.clientId ? `<div class="row" style="margin-top:10px">${gValid() || S.playlists.length
-        ? `<span class="ok">✓ ${S.playlists.length} playlist(s)</span><button data-act="plRefresh">↻ Actualiser</button><button data-act="gLogout">Se déconnecter</button>`
-        : `<button class="primary" data-act="plRefresh">Se connecter à Google</button>`}</div>` : ''}
-    <details ${S.clientId ? '' : ''}><summary>Comment obtenir ton Client ID (10 min, une seule fois)</summary><ol>
-      <li>Sur <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>, crée un projet (ou reprends celui d’avant).</li>
-      <li>« API et services » → « Bibliothèque » → <b>YouTube Data API v3</b> → « Activer ».</li>
-      <li>« API et services » → « Écran de consentement OAuth » (ou « Google Auth Platform ») → type <b>Externe</b>. Remplis le nom (Mon Fil) et ton e-mail.</li>
-      <li>Dans « Audience » / « Utilisateurs test », ajoute <b>ton adresse Gmail</b>.</li>
-      <li>« Identifiants » (ou « Clients ») → « Créer » → « ID client OAuth » → type <b>Application Web</b>.</li>
-      <li>Dans « Origines JavaScript autorisées », ajoute : <b>${esc(location.origin.startsWith('http') ? location.origin : 'https://turbonix-x.github.io')}</b> → « Créer ».</li>
-      <li>Copie l’<b>ID client</b> (finit par .apps.googleusercontent.com) et colle-le ici.</li>
-      <li>À la connexion, Google dira « application non validée » : c’est normal, c’est la tienne. Clique sur « Continuer ».</li>
-    </ol></details></section>
   <section class="card"><h2>Sauvegarde</h2>
     <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
     <p class="muted small">Pour retrouver tes chaînes, catégories et ta liste « À voir » sur un autre appareil (la clé API n’est pas incluse).</p>
@@ -667,33 +541,14 @@ function moveCat(id, dir){
 
 document.addEventListener('click', async e => {
   const vid = e.target.closest('[data-vid]');
-  if (e.target === $('#sheet')){ closeSheet(); return; }
   if (vid){ S.seen[vid.dataset.vid] = 1; save(); setTimeout(render, 400); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const id = el.dataset.id;
   switch (el.dataset.act){
     case 'tab': tab = id; render(); scrollTo(0, 0); break;
-    case 'save': openSheet(id); break;
-    case 'sheetClose': closeSheet(); break;
     case 'later': toggleLater(id); break;
     case 'unlater': S.later = S.later.filter(x => x.id !== id); save(); render(); break;
     case 'clearLater': if (confirm('Vider la liste « À voir » ?')){ S.later = []; save(); render(); } break;
-    case 'addPl': addToPlaylist(id, sheetVid); break;
-    case 'newPl': newPlaylist(sheetVid); break;
-    case 'plRefresh':
-      withGoogle(async () => {
-        try { await loadPlaylists(); toast(S.playlists.length + ' playlist(s) chargée(s)'); render(); }
-        catch(e){ toast(e.message); }
-      });
-      break;
-    case 'gLogout': gLogout(); render(); toast('Déconnecté de Google'); break;
-    case 'saveClient': {
-      const c = $('#clientInput').value.trim();
-      if (c && !/\.apps\.googleusercontent\.com$/.test(c)){ toast('Ça doit finir par .apps.googleusercontent.com'); break; }
-      if (c !== S.clientId){ gClient = null; gLogout(); }
-      S.clientId = c; save(); render(); initGoogle();
-      toast(c ? 'Client ID enregistré ✔' : 'Client ID retiré');
-      break; }
     case 'pushOn':
       el.disabled = true; el.textContent = '…';
       try { await enablePush(); toast('Notifications activées 🔔'); }
@@ -760,7 +615,7 @@ document.addEventListener('click', async e => {
       break; }
     case 'import': $('#importFile').click(); break;
     case 'reset':
-      if (confirm('Tout effacer (chaînes, catégories, clé) ?')){ await disablePush().catch(() => {}); gLogout(); S = defaults(); save(); tab = 'settings'; render(); }
+      if (confirm('Tout effacer (chaînes, catégories, clé) ?')){ await disablePush().catch(() => {}); S = defaults(); save(); tab = 'settings'; render(); }
       break;
   }
 });
@@ -810,7 +665,6 @@ document.addEventListener('visibilitychange', () => {
 });
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(); } }).catch(() => {});
-initGoogle();
 render();
 refreshAll();
 </script>

@@ -3,8 +3,7 @@
 Les nouvelles vidéos de tes chaînes YouTube préférées, rangées comme tu veux.
 
 - **Nouveautés** : les vidéos qui viennent de sortir, filtrables par catégorie ou favoris
-- **À voir** : ta liste « à regarder plus tard » dans le site
-- **Playlists YouTube** : bouton ＋ pour ajouter une vidéo à tes playlists (connexion Google)
+- **À voir** : bouton ＋ pour garder une vidéo dans ta liste « à regarder plus tard » du site
 - **Notifications push**, même site fermé (via un Cloudflare Worker)
 
 ## Fichiers
