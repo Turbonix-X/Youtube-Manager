@@ -1,4 +1,6 @@
-# Mon Fil — Turbonix Entertainment
+# YouTube Subscription Tracker — Turbonix Entertainment
+
+_Projet personnel, non affilié à YouTube ni à Google._
 
 Les nouvelles vidéos de tes chaînes YouTube préférées, rangées comme tu veux.
 

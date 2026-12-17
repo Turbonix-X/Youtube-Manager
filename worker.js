@@ -1,4 +1,4 @@
-// ===== Mon Fil — Cloudflare Worker =====
+// ===== YouTube Subscription Tracker — Cloudflare Worker =====
 // 1) Lit les flux RSS de YouTube (gratuits, sans clé, sans quota) pour ton site.
 // 2) Vérifie tes chaînes chaque minute et t'envoie des notifications push,
 //    même quand le site est fermé.
@@ -194,7 +194,7 @@ async function testPush(env, body) {
   const [subs, vapid] = await Promise.all([kvGet(env, 'subs', []), kvGet(env, 'vapid', null)]);
   const sub = subs.find(x => x.endpoint === body.endpoint);
   if (!sub || !vapid) fail('Abonnement introuvable : réactive les notifications', 404);
-  const r = await sendPush(vapid, sub, { title: 'Mon Fil 🔔', body: 'Les notifications marchent !', url: sub.site, tag: 'test' });
+  const r = await sendPush(vapid, sub, { title: 'Sub Tracker 🔔', body: 'Les notifications marchent !', url: sub.site, tag: 'test' });
   if (!r.ok) fail('Le service de notifications a refusé (' + r.status + ') : ' + (await r.text()).slice(0, 120), 502);
   return { ok: true };
 }
