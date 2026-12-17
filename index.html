@@ -78,6 +78,47 @@ button.icon.fon{color:var(--signal)}
 .linkbtn{background:none;padding:4px 2px;color:var(--muted);font-weight:500;font-size:13px;text-decoration:underline;text-underline-offset:3px}
 .video.hid > *{opacity:.38}
 .vtype{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;background:var(--brume);color:var(--muted);margin-left:6px;vertical-align:1px}
+#newPill{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);background:var(--signal);color:#fff;border-radius:999px;padding:8px 16px;font-size:13.5px;box-shadow:0 8px 24px -8px rgba(0,0,0,.6);animation:up .35s var(--ease)}
+#newPill[hidden]{display:none}
+.vlink{color:inherit}
+a.thumb{display:block}
+.info a.vt{text-decoration:none;color:inherit}
+.info a.vt:hover{text-decoration:underline;text-underline-offset:3px}
+button.by{background:none;padding:0;border-radius:0;font-weight:500;text-align:left;color:var(--craie);opacity:.85;max-width:100%}
+button.by:hover{filter:none;opacity:1;text-decoration:underline;text-underline-offset:3px}
+button.by:active{transform:none}
+button.vlink.vbtn{background:none;padding:0;border-radius:0;text-align:left;width:100%;font-weight:inherit;display:flex;gap:12px}
+button.vlink.vbtn:hover{filter:none}
+button.vlink.vbtn:active{transform:scale(.99)}
+.dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);color:#fff;font-size:11.5px;font-weight:600;padding:1px 6px;border-radius:5px}
+.bstats{display:flex;gap:14px;font-size:12.5px;color:var(--muted)}
+.stat{display:inline-flex;align-items:center;gap:4px}
+.stat svg{opacity:.8}
+.back{display:inline-flex;align-items:center;gap:6px;background:none;padding:6px 4px;color:var(--muted);font-weight:500;margin-bottom:8px}
+.chead{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.chead img{width:76px;height:76px;border-radius:50%;background:var(--brume);flex:none}
+.chead h2{font-size:22px;margin:0 0 4px}
+.chead .cinfo{flex:1;min-width:180px}
+.kpis{display:flex;gap:18px;flex-wrap:wrap;margin-top:6px}
+.kpis b{display:block;font-size:17px}
+.kpis span{font-size:12px;color:var(--muted)}
+.searchbar{display:flex;gap:8px;margin-bottom:14px}
+.searchbar input{flex:1}
+.cres{display:flex;gap:10px;overflow-x:auto;padding-bottom:12px;scrollbar-width:none}
+.cres button{display:flex;align-items:center;gap:8px;white-space:nowrap;border:1px solid var(--ligne);background:var(--ardoise)}
+.cres img{width:26px;height:26px;border-radius:50%}
+.dthumb{display:block;position:relative;border-radius:10px;overflow:hidden;aspect-ratio:16/9;background:var(--brume);margin:12px 0}
+.dthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.dthumb:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at center,rgba(0,0,0,.35),transparent 60%)}
+.dtitle{font-size:18px;line-height:1.3;margin:0 0 8px}
+.dstats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.dstats div{background:var(--brume);border-radius:10px;padding:10px;text-align:center}
+.dstats b{display:block;font-size:17px}
+.dstats span{font-size:11.5px;color:var(--muted)}
+.btnlink{display:inline-flex;align-items:center;gap:8px;justify-content:center;text-decoration:none;border-radius:9px;padding:10px 16px;font-weight:600;background:var(--signal);color:#fff}
+.desc{white-space:pre-wrap;font-size:13.5px;color:var(--muted);max-height:220px;overflow-y:auto;margin-top:8px}
+.listhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.listhead h2{flex:1;margin:0;font-size:19px}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -167,7 +208,7 @@ main{max-width:980px;margin:0 auto;padding:16px 14px 80px;animation:fadeIn .25s 
   .addbtn{top:16px;right:16px;bottom:auto;background:rgba(0,0,0,.7);backdrop-filter:blur(8px)}
   .day{font-size:20px}
 }
-@media (max-width:520px){h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:56vw}.tag{font-size:11.5px}.thumb{width:132px}.vt{font-size:14px}}
+@media (max-width:520px){.top{gap:7px;padding:10px 12px 6px}#searchBtn,#themeBtn,#refBtn{width:34px!important;height:34px!important}h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}.tag{font-size:11.5px}.thumb{width:132px}.vt{font-size:14px}}
 
 /* --- divers --- */
 .muted{color:var(--muted)}
@@ -218,10 +259,12 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
         <circle cx="17" cy="17" r="3" fill="var(--signal)"/></svg></div>
       <div><h1>YouTube Subscription Tracker</h1><div class="tag" id="tagline"></div></div>
     </div>
+    <button id="searchBtn" data-act="openSearch" title="Rechercher sur YouTube" aria-label="Rechercher sur YouTube" style="width:38px;height:38px;border-radius:9px;display:grid;place-items:center;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
     <button id="themeBtn" data-act="theme" title="Changer de thème" aria-label="Changer de thème"><span id="themeIcon" style="display:inline-grid"></span></button>
     <button id="refBtn" data-act="refresh" title="Vérifier maintenant" aria-label="Vérifier maintenant"><span id="refIcon" style="display:inline-grid"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></span></button>
   </div>
   <nav class="tabs"><div id="tabs" style="display:contents"></div><span id="tabInd"></span></nav>
+  <button id="newPill" data-act="applyNew" hidden>↑ Nouvelles vidéos</button>
 </header>
 <main id="main"></main>
 <div id="progress"></div>
@@ -232,7 +275,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -240,6 +283,9 @@ const ready = () => !!(S.workerUrl || S.apiKey);
 let tab = ready() ? 'feed' : 'settings';
 let filter = 'all';
 let busy = false;
+let view = null; const viewStack = [];
+let curList = 'later';
+const vCache = new Map();
 let swReg = null;
 
 function load(){
@@ -291,15 +337,22 @@ async function wk(params){
 }
 
 /* ---------- API YouTube ---------- */
-async function api(path, params){
-  if (!S.apiKey) throw new Error('Ajoute ta clé API dans Réglages');
+async function api(path, params, cost = 1){
+  if (!S.apiKey) throw new Error('Ajoute ta clé API Google dans Réglages');
+  if (quotaUsed() + cost > QUOTA_MAX) throw new Error('Quota Google du jour épuisé, réessaie demain');
   const u = new URL(API + path);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   u.searchParams.set('key', S.apiKey);
-  quotaUsed(); S.quota.used += 1;
-  const r = await fetch(u.toString());
+  quotaUsed(); S.quota.used += cost;
+  let r;
+  try { r = await fetch(u.toString()); } catch(e){ throw new Error('Google injoignable (vérifie ta connexion)'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j.error?.message || ('Erreur ' + r.status));
+  if (!r.ok || j.error){
+    const reason = j.error?.errors?.[0]?.reason;
+    if (reason === 'quotaExceeded') throw new Error('Quota Google du jour épuisé, réessaie demain');
+    if (reason === 'playlistNotFound') { const e = new Error('vide'); e.empty = true; throw e; }
+    throw new Error(j.error?.message || ('Erreur ' + r.status));
+  }
   return j;
 }
 function parseInput(s){
@@ -485,24 +538,37 @@ function syncPush(){
 }
 
 /* ---------- Liste « À voir » (dans le site) ---------- */
+function remember(v){ vCache.set(v.id, {...vCache.get(v.id), ...v}); return v; }
 function findVideo(id){
+  if (vCache.has(id)) return vCache.get(id);
   for (const list of Object.values(S.videos)){ const v = list.find(x => x.id === id); if (v) return v; }
-  return S.later.find(x => x.id === id);
+  for (const l of allLists()){ const v = l.items.find(x => x.id === id); if (v) return v; }
+  return null;
 }
-const inLater = id => S.later.some(x => x.id === id);
+const allLists = () => [{id:'later', name:'À voir', items:S.later}, ...S.lists];
+const getList = id => allLists().find(l => l.id === id);
+const inList = (lid, vid) => !!getList(lid)?.items.some(x => x.id === vid);
+const inAnyList = vid => allLists().some(l => l.items.some(x => x.id === vid));
+const inLater = id => inList('later', id);
+function toggleInList(lid, vid){
+  const l = getList(lid); if (!l) return;
+  const i = l.items.findIndex(x => x.id === vid);
+  if (i >= 0){ l.items.splice(i, 1); toast('Retirée de « ' + l.name + ' »'); }
+  else {
+    const v = findVideo(vid); if (!v) return;
+    const ch = S.channels.find(c => c.id === v.ch);
+    l.items.unshift({id:v.id, title:v.title, thumb:v.thumb, date:v.date, ch:v.ch, chTitle:ch?.title || v.chTitle || '', type:v.type, added:Date.now()});
+    toast('Ajoutée à « ' + l.name + ' »');
+  }
+  save();
+}
+function newList(){
+  const n = prompt('Nom de la nouvelle liste :'); if (!n || !n.trim()) return null;
+  const l = {id:uid(), name:n.trim().slice(0, 40), items:[]}; S.lists.push(l); save(); return l;
+}
 let popId = null;
 function ping(){ const m = $('#mark'); m.classList.remove('ping'); void m.offsetWidth; m.classList.add('ping'); }
-function toggleLater(id){
-  popId = id;
-  if (inLater(id)){ S.later = S.later.filter(x => x.id !== id); toast('Retirée de « À voir »'); }
-  else {
-    const v = findVideo(id); if (!v) return;
-    const ch = S.channels.find(c => c.id === v.ch);
-    S.later.unshift({id:v.id, title:v.title, thumb:v.thumb, date:v.date, ch:v.ch, chTitle:ch?.title || v.chTitle || '', added:Date.now()});
-    toast('Ajoutée à « À voir » 🕒');
-  }
-  save(); render();
-}
+function toggleLater(id){ popId = id; toggleInList('later', id); render(); }
 const shown = new Set();
 let enterIdx = 0;
 function videoCard(v, chTitle, mode){
@@ -512,19 +578,197 @@ function videoCard(v, chTitle, mode){
   const vtype = v.type === 'short' ? '<span class="vtype">Short</span>' : v.type === 'live' ? '<span class="vtype">Live</span>' : '';
   const fresh = !shown.has(mode + v.id); shown.add(mode + v.id);
   const pop = popId === v.id ? ' pop' : '';
+  const saved = inAnyList(v.id);
   const btn = mode === 'later'
-    ? `<button class="addbtn" data-act="unlater" data-id="${esc(v.id)}" title="Retirer" aria-label="Retirer de À voir">✕</button>`
-    : `<button class="addbtn ${inLater(v.id) ? 'on' : ''}${pop}" data-act="later" aria-label="${inLater(v.id) ? 'Retirer de À voir' : 'Ajouter à À voir'}" data-id="${esc(v.id)}" title="${inLater(v.id) ? 'Retirer de À voir' : 'Ajouter à À voir'}">${inLater(v.id) ? '🕒' : '＋'}</button>`;
-  return `<article class="video ${isNew ? 'new' : ''}${hid ? ' hid' : ''}${fresh ? ' enter' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><a class="vlink" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
-    <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</div>
-    <div class="info"><div class="vt">${esc(v.title)}</div>
-    <div class="by">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></div>
-    <div class="when">${ago(v.date)}${vtype}</div></div></a>${btn}</article>`;
+    ? `<button class="addbtn" data-act="unlist" data-id="${esc(v.id)}" title="Retirer de la liste" aria-label="Retirer de la liste">✕</button>`
+    : `<button class="addbtn ${saved ? 'on' : ''}${pop}" data-act="vOpen" data-id="${esc(v.id)}" title="Détails et listes" aria-label="Détails et listes">${saved ? '✓' : '＋'}</button>`;
+  return `<article class="video ${isNew ? 'new' : ''}${hid ? ' hid' : ''}${fresh ? ' enter' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><div class="vlink">
+    <a class="thumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
+    <div class="info"><a class="vt" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
+    <button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></button>
+    <div class="when">${ago(v.date)}${vtype}</div></div></div>${btn}</article>`;
 }
 function renderLater(){
-  if (!S.later.length) return empty('🍿', 'Ta liste est vide', 'Appuie sur ＋ à côté d’une vidéo pour la garder ici.');
-  return `<div class="bar"><h2 class="day" style="margin:4px 2px">À voir<small>${S.later.length} vidéo${S.later.length > 1 ? 's' : ''}</small></h2><button data-act="clearLater">Vider la liste</button></div>
-    <div class="list">${S.later.map(v => videoCard(v, v.chTitle, 'later')).join('')}</div>`;
+  if (!getList(curList)) curList = 'later';
+  const L = getList(curList);
+  let h = `<div class="chips">${allLists().map(l => `<button class="chip ${l.id === curList ? 'active' : ''}" data-act="pickList" data-id="${esc(l.id)}">${esc(l.name)} <span class="muted">${l.items.length}</span></button>`).join('')}
+    <button class="chip" data-act="newListTab">＋ Nouvelle liste</button></div>
+    <div class="listhead"><h2>${esc(L.name)}</h2>
+      ${L.id !== 'later' ? `<button data-act="renameList">Renommer</button><button class="danger" data-act="deleteList">Supprimer</button>` : ''}
+      ${L.items.length ? `<button data-act="clearList">Vider</button>` : ''}</div>`;
+  if (!L.items.length) return h + empty('🍿', 'Cette liste est vide', 'Appuie sur ＋ à côté d’une vidéo, puis choisis cette liste.');
+  return h + `<div class="list">${L.items.map(v => videoCard(v, v.chTitle, 'later')).join('')}</div>`;
+}
+
+/* ---------- Fiche vidéo ---------- */
+const fmtN = n => n == null || n === '' ? '–' : new Intl.NumberFormat('fr-FR', {notation:'compact', maximumFractionDigits:1}).format(+n);
+function fmtDur(iso){
+  const m = String(iso || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/); if (!m) return '';
+  const [h, mi, se] = [+m[1] || 0, +m[2] || 0, +m[3] || 0];
+  return (h ? h + ':' + String(mi).padStart(2, '0') : mi) + ':' + String(se).padStart(2, '0');
+}
+let sheetVid = null;
+function openVideo(id){
+  const v = findVideo(id); if (!v) return;
+  sheetVid = id; fTarget = null;
+  paintVideoSheet();
+  $('#sheet').classList.add('open');
+  loadVideoStats(id);
+}
+function paintVideoSheet(){
+  const v = findVideo(sheetVid); if (!v) return;
+  const hq = `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/hqdefault.jpg`;
+  const ch = S.channels.find(c => c.id === v.ch);
+  $('#sheet').innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Vidéo">
+    <div class="shead"><span class="muted small">${v.type === 'short' ? 'Short' : v.type === 'live' ? 'Live' : 'Vidéo'}${v.date ? ', ' + ago(v.date) : ''}</span>
+      <button class="icon" data-act="sheetClose" aria-label="Fermer">✕</button></div>
+    <a class="dthumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${hq}" alt=""></a>
+    <h2 class="dtitle">${esc(v.title)}</h2>
+    ${v.ch ? `<button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="">` : ''}<span>${esc(ch?.title || v.chTitle || 'Voir la chaîne')}</span></button>` : ''}
+    <div class="dstats">
+      <div><b>${fmtN(v.views)}</b><span>vues</span></div>
+      <div><b>${fmtN(v.likes)}</b><span>likes</span></div>
+      <div><b>${v.dislikes == null ? '–' : fmtN(v.dislikes)}</b><span>dislikes (estim.)</span></div>
+    </div>
+    ${v.statsNote ? `<p class="muted small">${esc(v.statsNote)}</p>` : ''}
+    <a class="btnlink" style="width:100%" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">▶ Regarder sur YouTube</a>
+    <h3>Ajouter à une liste</h3>
+    <div class="types">${allLists().map(l => `<label class="tchip"><input type="checkbox" data-list="${esc(l.id)}" ${inList(l.id, v.id) ? 'checked' : ''}><span>${esc(l.name)}</span></label>`).join('')}
+      <button data-act="newListSheet">＋ Nouvelle liste</button></div>
+    ${v.desc ? `<details style="margin-top:16px"><summary>Description</summary><div class="desc">${esc(v.desc)}</div></details>` : ''}
+    <p class="muted small" style="margin-top:14px">Les dislikes sont une estimation de l’extension Return YouTube Dislike : YouTube ne les montre plus.</p>
+  </div>`;
+}
+async function loadVideoStats(id){
+  const v = findVideo(id); if (!v) return;
+  const tasks = [];
+  if (S.apiKey && v.likes == null) tasks.push(api('videos', {part:'statistics,snippet,contentDetails', id}).then(j => {
+    const it = j.items?.[0]; if (!it) return;
+    remember({...v, views:it.statistics?.viewCount, likes:it.statistics?.likeCount, desc:it.snippet?.description || v.desc, duration:fmtDur(it.contentDetails?.duration), ch:it.snippet?.channelId || v.ch, chTitle:it.snippet?.channelTitle || v.chTitle});
+  }).catch(e => remember({...findVideo(id), statsNote:e.message})));
+  if (v.dislikes == null) tasks.push(fetch('https://returnyoutubedislikeapi.com/votes?videoId=' + encodeURIComponent(id)).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return;
+    const cur = findVideo(id);
+    remember({...cur, dislikes:d.dislikes, likes:cur.likes ?? d.likes, views:cur.views ?? d.viewCount});
+  }).catch(() => {}));
+  if (!S.apiKey) remember({...v, statsNote:'Ajoute ta clé API Google dans Réglages pour avoir les vues et likes exacts.'});
+  await Promise.all(tasks);
+  if (sheetVid === id && $('#sheet').classList.contains('open')) paintVideoSheet();
+}
+
+/* ---------- Page de chaîne & recherche ---------- */
+const SUBS = [['video', 'Vidéos', 'UULF'], ['short', 'Shorts', 'UUSH'], ['live', 'Lives', 'UULV']];
+function pushView(v){ if (view) viewStack.push({...view, y:scrollY}); view = v; render(); scrollTo(0, 0); }
+function goBack(){ const prev = viewStack.pop() || null; view = prev; render(); if (prev) requestAnimationFrame(() => scrollTo(0, prev.y || 0)); }
+function openChannel(id){
+  if (!id) return;
+  pushView({kind:'chan', id, sub:'video', items:[], next:'', info:null, loading:true, err:''});
+  if (S.apiKey) loadChannel(true);
+}
+async function loadChannel(first){
+  const V = view; if (!V || V.kind !== 'chan') return;
+  V.loading = true; V.err = ''; render();
+  try {
+    if (first){
+      const j = await api('channels', {part:'snippet,statistics', id:V.id});
+      const c = j.items?.[0]; if (!c) throw new Error('Chaîne introuvable');
+      V.info = {title:c.snippet.title, thumb:c.snippet.thumbnails?.medium?.url || c.snippet.thumbnails?.default?.url || '', handle:c.snippet.customUrl || '',
+        subs:c.statistics.hiddenSubscriberCount ? null : c.statistics.subscriberCount, videos:c.statistics.videoCount, views:c.statistics.viewCount};
+    }
+    const pref = SUBS.find(x => x[0] === V.sub)[2];
+    let j;
+    try { j = await api('playlistItems', {part:'snippet,contentDetails', playlistId:pref + V.id.slice(2), maxResults:24, ...(V.next ? {pageToken:V.next} : {})}); }
+    catch(e){ if (e.empty) j = {items:[]}; else throw e; }
+    const ids = (j.items || []).map(i => i.contentDetails.videoId);
+    const stats = {};
+    if (ids.length){
+      const s2 = await api('videos', {part:'statistics,contentDetails', id:ids.join(',')});
+      for (const it of s2.items || []) stats[it.id] = it;
+    }
+    const got = (j.items || []).filter(i => stats[i.contentDetails.videoId]).map(i => remember({
+      id:i.contentDetails.videoId, title:i.snippet.title, ch:V.id, chTitle:V.info?.title || '', type:V.sub,
+      date:i.contentDetails.videoPublishedAt || i.snippet.publishedAt, desc:i.snippet.description,
+      thumb:i.snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${i.contentDetails.videoId}/mqdefault.jpg`,
+      views:stats[i.contentDetails.videoId].statistics?.viewCount, likes:stats[i.contentDetails.videoId].statistics?.likeCount,
+      duration:fmtDur(stats[i.contentDetails.videoId].contentDetails?.duration)}));
+    V.items.push(...got); V.next = j.nextPageToken || '';
+  } catch(e){ V.err = e.message; }
+  V.loading = false;
+  if (view === V) render();
+}
+function browseCard(v, showCh){
+  const fresh = !shown.has('b' + v.id); shown.add('b' + v.id);
+  const EYE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const THUMB = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 22V11l5-9a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.4l-1.6 8A2 2 0 0 1 18.4 21H7zM2 11h5v11H2z"/></svg>';
+  return `<article class="video${fresh ? ' enter' : ''}${inAnyList(v.id) ? '' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><button class="vlink vbtn" data-act="vOpen" data-id="${esc(v.id)}">
+    <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${v.duration ? `<span class="dur">${v.duration}</span>` : ''}</div>
+    <div class="info"><div class="vt">${esc(v.title)}</div>
+    ${showCh ? `<div class="by"><span>${esc(v.chTitle)}</span></div>` : ''}
+    <div class="when">${v.date ? ago(v.date) : ''}</div>
+    ${v.views != null || v.likes != null ? `<div class="bstats">${v.views != null ? `<span class="stat">${EYE}${fmtN(v.views)} vues</span>` : ''}${v.likes != null ? `<span class="stat">${THUMB}${fmtN(v.likes)}</span>` : ''}</div>` : ''}</div></button>
+    ${inAnyList(v.id) ? '<span class="addbtn on" style="pointer-events:none" aria-hidden="true">✓</span>' : ''}</article>`;
+}
+const keyNeeded = () => empty('🔑', 'Clé API Google nécessaire', 'Les pages de chaînes, la recherche, les vues et les likes utilisent ta clé API Google gratuite.', 'settings', 'Ajouter ma clé');
+function renderView(){
+  const V = view;
+  let h = `<button class="back" data-act="back">← Retour</button>`;
+  if (V.kind === 'chan'){
+    if (!S.apiKey) return h + keyNeeded();
+    const I = V.info, followed = S.channels.some(c => c.id === V.id);
+    h += I ? `<div class="chead"><img src="${esc(I.thumb)}" alt="">
+      <div class="cinfo"><h2>${esc(I.title)}</h2><div class="muted small">${esc(I.handle)}</div>
+        <div class="kpis"><div><b>${I.subs == null ? 'Caché' : fmtN(I.subs)}</b><span>abonnés</span></div><div><b>${fmtN(I.videos)}</b><span>vidéos</span></div><div><b>${fmtN(I.views)}</b><span>vues au total</span></div></div></div>
+      <div class="row"><button class="${followed ? '' : 'primary'}" data-act="follow" ${followed ? 'disabled' : ''}>${followed ? '✓ Suivie' : '＋ Suivre'}</button>
+      <a class="btnlink" style="background:var(--brume);color:var(--craie)" href="https://www.youtube.com/channel/${esc(V.id)}" target="_blank" rel="noopener">Ouvrir sur YouTube</a></div></div>` : '';
+    h += `<div class="seg" style="display:inline-flex;margin-bottom:14px">${SUBS.map(([k, l]) => `<button class="${V.sub === k ? 'on' : ''}" data-act="chanSub" data-id="${k}">${l}</button>`).join('')}</div>`;
+    if (V.items.length) h += `<div class="list">${V.items.map(v => browseCard(v, false)).join('')}</div>`;
+    else if (!V.loading && !V.err) h += empty('📭', 'Rien ici', V.sub === 'live' ? 'Cette chaîne n’a pas de live.' : V.sub === 'short' ? 'Cette chaîne n’a pas de Shorts.' : 'Aucune vidéo trouvée.');
+  } else {
+    h += `<form class="searchbar" id="searchForm"><input id="sq" type="search" value="${esc(V.q)}" placeholder="Rechercher une vidéo ou une chaîne sur YouTube" autocomplete="off" enterkeyhint="search"><button class="primary">Rechercher</button></form>`;
+    if (!S.apiKey) return h + keyNeeded();
+    if (V.chans?.length) h += `<div class="cres">${V.chans.map(c => `<button data-act="chan" data-id="${esc(c.id)}"><img src="${esc(c.thumb)}" alt="">${esc(c.title)}</button>`).join('')}</div>`;
+    if (V.items.length) h += `<div class="list">${V.items.map(v => browseCard(v, true)).join('')}</div>`;
+    else if (!V.loading && !V.err) h += `<p class="muted small center">Une recherche utilise 100 unités de ton quota Google (environ 90 recherches par jour). Quota utilisé aujourd’hui : ${quotaUsed()} / ${QUOTA_MAX}.</p>`;
+  }
+  if (V.loading) h += skeleton();
+  if (V.err) h += `<p class="center" style="color:var(--signal)">${esc(V.err)}</p>`;
+  if (V.next && !V.loading) h += `<div class="center" style="margin-top:16px"><button data-act="${V.kind === 'chan' ? 'chanMore' : 'searchMore'}">Charger plus${V.kind === 'search' ? ' (100 unités)' : ''}</button></div>`;
+  return h;
+}
+function openSearch(){
+  if (view?.kind === 'search') { $('#sq')?.focus(); return; }
+  pushView({kind:'search', q:'', items:[], chans:[], next:'', loading:false, err:''});
+  setTimeout(() => $('#sq')?.focus(), 50);
+}
+async function doSearch(more){
+  const V = view; if (!V || V.kind !== 'search' || !V.q) return;
+  if (!more){ V.items = []; V.chans = []; V.next = ''; }
+  V.loading = true; V.err = ''; render();
+  try {
+    const j = await api('search', {part:'snippet', q:V.q, type:'video,channel', maxResults:20, ...(more && V.next ? {pageToken:V.next} : {})}, 100);
+    const vids = (j.items || []).filter(i => i.id.kind === 'youtube#video');
+    if (!more) V.chans = (j.items || []).filter(i => i.id.kind === 'youtube#channel').map(i => ({id:i.id.channelId, title:i.snippet.title, thumb:i.snippet.thumbnails?.default?.url || ''}));
+    const stats = {};
+    if (vids.length){
+      const s2 = await api('videos', {part:'statistics,contentDetails', id:vids.map(i => i.id.videoId).join(',')});
+      for (const it of s2.items || []) stats[it.id] = it;
+    }
+    V.items.push(...vids.map(i => remember({id:i.id.videoId, title:decodeHtml(i.snippet.title), ch:i.snippet.channelId, chTitle:decodeHtml(i.snippet.channelTitle),
+      date:i.snippet.publishedAt, desc:i.snippet.description, thumb:i.snippet.thumbnails?.medium?.url || '',
+      type:i.snippet.liveBroadcastContent && i.snippet.liveBroadcastContent !== 'none' ? 'live' : 'video',
+      views:stats[i.id.videoId]?.statistics?.viewCount, likes:stats[i.id.videoId]?.statistics?.likeCount, duration:fmtDur(stats[i.id.videoId]?.contentDetails?.duration)})));
+    V.next = j.nextPageToken || '';
+  } catch(e){ V.err = e.message; }
+  V.loading = false;
+  if (view === V) render();
+}
+function decodeHtml(t){ const d = document.createElement('textarea'); d.innerHTML = t || ''; return d.value; }
+async function followChannel(){
+  const V = view; if (!V?.info || S.channels.some(c => c.id === V.id)) return;
+  const ch = {id:V.id, title:V.info.title, thumb:V.info.thumb, uploads:'UU' + V.id.slice(2), cat:'', fav:false, init:false};
+  S.channels.push(ch); save(); syncPush(); render();
+  toast(ch.title + ' ajoutée à tes chaînes');
+  try { await fetchChannel(ch); save(); } catch(e){}
 }
 
 /* ---------- Filtres (global / catégorie / youtubeur) + IA ---------- */
@@ -623,7 +867,14 @@ function openFilter(kind, id){
   </div>`;
   $('#sheet').classList.add('open');
 }
-function closeSheet(){ $('#sheet').classList.remove('open'); fTarget = null; }
+function closeSheet(){ $('#sheet').classList.remove('open'); fTarget = null; sheetVid = null; }
+function markSeen(id){
+  if (S.seen[id]) return;
+  S.seen[id] = 1; save();
+  document.querySelectorAll(`[data-vid="${CSS.escape(id)}"]`).forEach(a => { const art = a.closest('.video'); if (art){ art.classList.remove('new'); art.querySelector('.badge')?.remove(); } });
+  lastSig = feedSig();
+  paintHeader();
+}
 function saveFilter(clear){
   const f = clear ? null : cleanFilter({
     types:Object.fromEntries(TYPES.map(([k]) => [k, $('#ft_' + k).checked])),
@@ -689,20 +940,33 @@ const empty = (icon, title, text, goTab, btn) => `<div class="empty"><div class=
   <p class="muted">${text}</p>${goTab ? `<button class="primary" data-act="tab" data-id="${goTab}">${btn}</button>` : ''}</div>`;
 
 // bg = redessin automatique (vérification en arrière-plan) : on ne doit jamais effacer ce que tu tapes
-function render(bg){
+let lastSig = '';
+function feedSig(){ return feedList().vids.map(v => v.id + (S.seen[v.id] ? 's' : '')).join(','); }
+function paintHeader(){
   const n = unseenCount();
   document.title = (n ? `(${n}) ` : '') + 'YouTube Subscription Tracker';
   const cnt = (k, v, cls) => { const b = lastCounts[k] !== undefined && lastCounts[k] !== v; lastCounts[k] = v; return v ? `<span class="count ${cls}${b ? ' bump' : ''}">${v}</span>` : ''; };
-  $('#tabs').innerHTML = [['feed', 'Nouveautés' + cnt('n', n, '')], ['later', 'À voir' + cnt('l', S.later.length, 'soft')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
+  $('#tabs').innerHTML = [['feed', 'Nouveautés' + cnt('n', n, '')], ['later', 'Listes' + cnt('l', S.later.length, 'soft')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
     .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
   $('#tagline').textContent = !ready() ? 'À configurer' : S.channels.length ? `${S.channels.length} chaîne${S.channels.length > 1 ? 's' : ''} sous surveillance` : 'Aucune chaîne suivie';
+  const lc = $('#lastChk'); if (lc) lc.textContent = 'Dernière vérification ' + (S.lastCheck ? ago(S.lastCheck) : ': jamais');
+  moveInd();
+}
+// bg = vérification automatique en arrière-plan : elle ne touche JAMAIS à la page que tu lis.
+// S'il y a du nouveau dans le fil, une bulle « Nouvelles vidéos » apparaît ; tu la touches quand tu veux.
+function render(bg){
+  paintHeader();
+  const main = $('#main');
+  if (bg){
+    if (view || tab !== 'feed') return;
+    const hasCards = !!main.querySelector('.video:not(.skel)');
+    if (feedSig() === lastSig) return;
+    if (hasCards){ $('#newPill').hidden = false; return; }
+    if (main.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+  }
+  $('#newPill').hidden = true;
   enterIdx = 0;
-  const main = $('#main'), act = document.activeElement;
-  if (bg && act && main.contains(act) && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) { moveInd(); return; }
-  const kept = {};
-  if (bg) main.querySelectorAll('input[id]').forEach(el => { if (el.type !== 'file' && el.type !== 'checkbox' && el.value) kept[el.id] = el.value; });
-  main.innerHTML = tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
-  for (const id in kept){ const el = document.getElementById(id); if (el) el.value = kept[id]; }
+  main.innerHTML = view ? renderView() : tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
   popId = null;
   moveInd();
 }
@@ -713,20 +977,28 @@ function moveInd(){
   ind.style.left = (r.left - p.left + r.width * .2) + 'px'; ind.style.width = (r.width * .6) + 'px';
 }
 addEventListener('resize', moveInd);
-addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').classList.contains('open')) closeSheet(); });
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('#sheet').classList.contains('open')) closeSheet(); else if (view) goBack();
+});
 
-function renderFeed(){
-  const chips = [['all', 'Tout'], ['fav', '★ Favoris'], ...S.categories.map(c => [c.id, c.name])];
-  if (S.categories.length && S.channels.some(c => !c.cat)) chips.push(['none', 'Sans catégorie']);
-  let h = `<div class="chips">${chips.map(([id, name]) =>
-    `<button class="chip ${filter === id ? 'active' : ''}" data-act="filter" data-id="${esc(id)}">${esc(name)}</button>`).join('')}</div>`;
-  const byId = Object.fromEntries(S.channels.map(c => [c.id, c]));
+function feedList(){
   let vids = S.channels.filter(chVisible).flatMap(c => S.videos[c.id] || []);
   const nHidden = vids.filter(v => !visible(v)).length;
   if (!S.showHidden) vids = vids.filter(visible);
   const nNew = vids.filter(v => !S.seen[v.id] && visible(v)).length;
   if (S.onlyNew) vids = vids.filter(v => !S.seen[v.id]);
   vids.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return {vids, nHidden, nNew};
+}
+function renderFeed(){
+  const chips = [['all', 'Tout'], ['fav', '★ Favoris'], ...S.categories.map(c => [c.id, c.name])];
+  if (S.categories.length && S.channels.some(c => !c.cat)) chips.push(['none', 'Sans catégorie']);
+  let h = `<div class="chips">${chips.map(([id, name]) =>
+    `<button class="chip ${filter === id ? 'active' : ''}" data-act="filter" data-id="${esc(id)}">${esc(name)}</button>`).join('')}</div>`;
+  const byId = Object.fromEntries(S.channels.map(c => [c.id, c]));
+  const {vids, nHidden, nNew} = feedList();
+  lastSig = vids.map(v => v.id + (S.seen[v.id] ? 's' : '')).join(',');
   h += `<div class="bar"><div class="seg">
       <button class="${S.onlyNew ? 'on' : ''}" data-act="onlyNew" data-v="1">Nouvelles (${nNew})</button>
       <button class="${S.onlyNew ? '' : 'on'}" data-act="onlyNew" data-v="0">Toutes</button></div>
@@ -737,7 +1009,7 @@ function renderFeed(){
   else if (!vids.length && busy && !Object.keys(S.videos).length) h += skeleton();
   else if (!vids.length) h += S.onlyNew ? empty('📡', 'Tu es à jour', 'Aucune nouvelle vidéo pour l’instant. Le tracker continue de surveiller tes chaînes.') : empty('🔭', 'Aucune vidéo ici', 'Ce filtre ne contient rien pour l’instant.');
   else h += groupedList(vids, byId);
-  h += `<p class="muted small center foot">Dernière vérification ${S.lastCheck ? ago(S.lastCheck) : ': jamais'}</p>
+  h += `<p class="muted small center foot" id="lastChk">Dernière vérification ${S.lastCheck ? ago(S.lastCheck) : ': jamais'}</p>
     <p class="foot2">Projet personnel Turbonix Entertainment, non affilié à YouTube ni à Google.</p>`;
   return h;
 }
@@ -765,7 +1037,7 @@ function renderChannels(){
       const last = vids[0];
       const unseen = vids.filter(v => !S.seen[v.id]).length;
       h += `<div class="chrow"><img class="av" src="${esc(ch.thumb)}" alt="" loading="lazy">
-        <div class="chinfo"><a class="chname" href="https://www.youtube.com/channel/${esc(ch.id)}" target="_blank" rel="noopener">${esc(ch.title)}</a>
+        <div class="chinfo"><button class="by chname" style="font-weight:700;opacity:1" data-act="chan" data-id="${esc(ch.id)}">${esc(ch.title)}</button>
         ${unseen ? ` <span class="pill">${unseen} nouv.</span>` : ''}
         <div class="muted small">${last ? 'Dernière : ' + esc(last.title) + ' · ' + ago(last.date) : '—'}</div></div>
         <div class="ctrls">
@@ -808,8 +1080,8 @@ function renderSettings(){
       <li>Clique sur <b>Edit code</b>, efface tout et colle le code de <a href="https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js" target="_blank" rel="noopener">worker.js</a> → <b>Deploy</b>.</li>
       <li>Copie l’adresse du worker (genre https://mon-fil.tonpseudo.workers.dev) et colle-la ici.</li>
     </ol></details></section>
-  <details class="card"><summary>Autre option : clé API Google (avec quota)</summary><div style="margin-top:12px">
-    <p class="muted small">Utilisée seulement si aucun worker n’est enregistré.</p>
+  <details class="card" ${S.apiKey ? '' : 'open'}><summary>Clé API Google : pages de chaînes, recherche, vues et likes ${S.apiKey ? '<span class="ok">✓</span>' : ''}</summary><div style="margin-top:12px">
+    <p class="muted small">Gratuite, avec 10 000 unités par jour. Ouvrir une page de chaîne coûte environ 3 unités, une recherche 100. Les nouvelles vidéos passent par ton worker et ne coûtent rien.</p>
     <div class="row"><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
     <button data-act="saveKey">Enregistrer</button></div>
     <p class="muted small">La clé reste uniquement dans ton navigateur.</p>
@@ -873,17 +1145,32 @@ function moveCat(id, dir){
 document.addEventListener('click', async e => {
   const vid = e.target.closest('[data-vid]');
   if (e.target === $('#sheet')){ closeSheet(); return; }
-  if (vid){ S.seen[vid.dataset.vid] = 1; save(); setTimeout(render, 400); return; }
+  if (vid){ markSeen(vid.dataset.vid); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const id = el.dataset.id;
   switch (el.dataset.act){
     case 'tab': {
-      tab = id; render(); scrollTo({top:0, behavior:'smooth'});
+      tab = id; view = null; viewStack.length = 0; render(); scrollTo({top:0, behavior:'smooth'});
       const m = $('#main'); m.style.animation = 'none'; void m.offsetWidth; m.style.animation = '';
       break; }
     case 'later': toggleLater(id); break;
-    case 'unlater': S.later = S.later.filter(x => x.id !== id); save(); render(); break;
-    case 'clearLater': if (confirm('Vider la liste « À voir » ?')){ S.later = []; save(); render(); } break;
+    case 'unlist': { const L = getList(curList); if (L){ L.items.splice(L.items.findIndex(x => x.id === id), 1); save(); render(); } break; }
+    case 'pickList': curList = id; render(); break;
+    case 'newListTab': { const l = newList(); if (l){ curList = l.id; render(); } break; }
+    case 'newListSheet': { const l = newList(); if (l){ toggleInList(l.id, sheetVid); paintVideoSheet(); render(); } break; }
+    case 'renameList': { const L = getList(curList); const n = prompt('Nouveau nom :', L.name); if (n && n.trim()){ L.name = n.trim().slice(0, 40); save(); render(); } break; }
+    case 'deleteList': { const L = getList(curList); if (confirm('Supprimer la liste « ' + L.name + ' » ?')){ S.lists = S.lists.filter(x => x.id !== L.id); curList = 'later'; save(); render(); } break; }
+    case 'clearList': { const L = getList(curList); if (confirm('Vider « ' + L.name + ' » ?')){ L.items.length = 0; save(); render(); } break; }
+    case 'vOpen': openVideo(id); break;
+    case 'sheetClose': closeSheet(); break;
+    case 'chan': closeSheet(); openChannel(id); break;
+    case 'chanSub': if (view?.kind === 'chan' && view.sub !== id){ Object.assign(view, {sub:id, items:[], next:''}); loadChannel(false); } break;
+    case 'chanMore': loadChannel(false); break;
+    case 'follow': followChannel(); break;
+    case 'back': goBack(); break;
+    case 'openSearch': openSearch(); break;
+    case 'searchMore': doSearch(true); break;
+    case 'applyNew': $('#newPill').hidden = true; render(); scrollTo({top:0, behavior:'smooth'}); break;
     case 'pushOn':
       el.disabled = true; el.textContent = '…';
       try { await enablePush(); toast('Notifications activées 🔔'); }
@@ -963,6 +1250,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.list && sheetVid){ toggleInList(el.dataset.list, sheetVid); if (!view) render(); return; }
   if (el.dataset.act === 'setcat'){ const c = S.channels.find(c => c.id === el.dataset.id); c.cat = el.value; save(); render(); syncPush(); }
   else if (el.dataset.act === 'themeSel'){ setTheme(el.value, el); }
   else if (el.dataset.act === 'interval'){ S.intervalSec = +el.value; save(); $('#quotaInfo').innerHTML = quotaText(); }
@@ -978,7 +1266,7 @@ document.addEventListener('change', async e => {
     try {
       const d = JSON.parse(await el.files[0].text());
       if (!Array.isArray(d.channels)) throw 0;
-      S = Object.assign(defaults(), d, {apiKey:S.apiKey, push:S.push, theme:S.theme}); save(); tab = 'channels'; render(); syncPush(); toast('Liste importée !');
+      S = Object.assign(defaults(), d, {apiKey:S.apiKey, push:S.push, theme:S.theme, lists:d.lists || S.lists}); save(); tab = 'channels'; render(); syncPush(); toast('Liste importée !');
     } catch(err){ toast('Fichier invalide'); }
     el.value = '';
   }
@@ -986,6 +1274,10 @@ document.addEventListener('change', async e => {
 
 document.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.id === 'searchForm'){
+    const q = $('#sq').value.trim(); if (!q || !view) return;
+    view.q = q; $('#sq').blur(); doSearch(false); return;
+  }
   if (e.target.id === 'addForm'){
     const v = $('#chInput').value.trim(); if (!v) return;
     const btn = $('#addBtn'); btn.disabled = true; btn.textContent = '…';
