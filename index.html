@@ -59,6 +59,25 @@ header{position:sticky;top:0;z-index:10;padding-top:env(safe-area-inset-top);bac
 .top{display:flex;align-items:center;gap:12px;padding:12px 16px 6px;max-width:980px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px;flex:1}
 .mark{width:34px;height:34px;flex:none;position:relative}
+#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center}
+#sheet.open{display:flex;animation:fadeIn .2s ease}
+.sheet{background:var(--ardoise);border:1px solid var(--ligne);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow-y:auto;animation:up .3s var(--ease)}
+@keyframes up{from{transform:translateY(40px);opacity:.5}}
+.sheet h3{font-size:13px;font-weight:600;color:var(--muted);margin:18px 0 8px}
+.sheet input,.sheet textarea{width:100%}
+.shead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+textarea{font:inherit;color:var(--text);background:var(--nuit);border:1px solid var(--ligne);border-radius:9px;padding:10px 12px;resize:vertical}
+textarea:focus{outline:none;border-color:var(--signal)}
+.types{display:flex;gap:8px;flex-wrap:wrap}
+.tchip{position:relative;cursor:pointer}
+.tchip input{position:absolute;opacity:0;width:1px;height:1px}
+.tchip span{display:inline-block;padding:7px 14px;border-radius:8px;border:1px solid var(--ligne);color:var(--muted);font-weight:500;transition:background .2s,color .2s,border-color .2s}
+.tchip input:checked+span{background:var(--signal);border-color:var(--signal);color:#fff}
+.tchip input:focus-visible+span{outline:2px solid var(--signal);outline-offset:2px}
+button.icon.fon{color:var(--signal)}
+.linkbtn{background:none;padding:4px 2px;color:var(--muted);font-weight:500;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.video.hid > *{opacity:.38}
+.vtype{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;background:var(--brume);color:var(--muted);margin-left:6px;vertical-align:1px}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -207,12 +226,13 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 <main id="main"></main>
 <div id="progress"></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="sheet"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], push:false, theme:'auto', categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -366,7 +386,7 @@ async function refreshAll(manual){
   const fresh = []; let errs = 0, lastErr = '';
   if (useWorker()){
     const groups = [];
-    for (let i = 0; i < S.channels.length; i += 40) groups.push(S.channels.slice(i, i + 40));
+    for (let i = 0; i < S.channels.length; i += 24) groups.push(S.channels.slice(i, i + 24));
     await pool(groups, 3, async g => {
       try {
         const j = await wk({channels:g.map(c => c.id).join(',')});
@@ -384,10 +404,12 @@ async function refreshAll(manual){
   }
   const keep = new Set(Object.values(S.videos).flat().map(v => v.id));
   for (const id in S.seen) if (!keep.has(id)) delete S.seen[id];
+  for (const k in S.aiCache) if (!keep.has(k.split(':')[1])) delete S.aiCache[k];
   S.lastCheck = Date.now();
   save(); busy = false; $('#refIcon').classList.remove('spin'); document.body.classList.remove('loading'); render(true);
   if (fresh.length) ping();
-  if (fresh.length){ notify(fresh); if (manual) toast(fresh.length + ' nouvelle(s) vidéo(s) !'); }
+  runAI();
+  if (fresh.length){ notify(fresh.filter(visible)); if (manual) toast(fresh.length + ' nouvelle(s) vidéo(s) !'); }
   else if (manual) toast(errs ? 'Erreur : ' + lastErr : 'Rien de nouveau pour l’instant');
 }
 
@@ -441,7 +463,7 @@ async function enablePush(){
   const old = await reg.pushManager.getSubscription();
   if (old) await old.unsubscribe();
   const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:unb64u(key)});
-  await wkPost('subscribe', {subscription:sub.toJSON(), channels:S.channels.map(c => c.id), site:siteUrl()});
+  await wkPost('subscribe', {subscription:sub.toJSON(), channels:S.channels.map(c => c.id), filters:filtersPayload(), site:siteUrl()});
   S.push = true; save();
 }
 async function disablePush(){
@@ -457,7 +479,7 @@ function syncPush(){
     try {
       const sub = await currentSub();
       if (!sub){ S.push = false; save(); return; }
-      await wkPost('sync', {endpoint:sub.endpoint, channels:S.channels.map(c => c.id)});
+      await wkPost('sync', {endpoint:sub.endpoint, channels:S.channels.map(c => c.id), filters:filtersPayload()});
     } catch(e){ toast('Notifs : ' + e.message); }
   }, 800);
 }
@@ -484,23 +506,131 @@ function toggleLater(id){
 const shown = new Set();
 let enterIdx = 0;
 function videoCard(v, chTitle, mode){
-  const isNew = mode === 'feed' && !S.seen[v.id];
+  const hid = mode === 'feed' && !visible(v);
+  const isNew = mode === 'feed' && !S.seen[v.id] && !hid;
   const ch = S.channels.find(c => c.id === v.ch);
+  const vtype = v.type === 'short' ? '<span class="vtype">Short</span>' : v.type === 'live' ? '<span class="vtype">Live</span>' : '';
   const fresh = !shown.has(mode + v.id); shown.add(mode + v.id);
   const pop = popId === v.id ? ' pop' : '';
   const btn = mode === 'later'
     ? `<button class="addbtn" data-act="unlater" data-id="${esc(v.id)}" title="Retirer" aria-label="Retirer de À voir">✕</button>`
     : `<button class="addbtn ${inLater(v.id) ? 'on' : ''}${pop}" data-act="later" aria-label="${inLater(v.id) ? 'Retirer de À voir' : 'Ajouter à À voir'}" data-id="${esc(v.id)}" title="${inLater(v.id) ? 'Retirer de À voir' : 'Ajouter à À voir'}">${inLater(v.id) ? '🕒' : '＋'}</button>`;
-  return `<article class="video ${isNew ? 'new' : ''}${fresh ? ' enter' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><a class="vlink" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
+  return `<article class="video ${isNew ? 'new' : ''}${hid ? ' hid' : ''}${fresh ? ' enter' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><a class="vlink" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
     <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</div>
     <div class="info"><div class="vt">${esc(v.title)}</div>
     <div class="by">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></div>
-    <div class="when">${ago(v.date)}</div></div></a>${btn}</article>`;
+    <div class="when">${ago(v.date)}${vtype}</div></div></a>${btn}</article>`;
 }
 function renderLater(){
   if (!S.later.length) return empty('🍿', 'Ta liste est vide', 'Appuie sur ＋ à côté d’une vidéo pour la garder ici.');
   return `<div class="bar"><h2 class="day" style="margin:4px 2px">À voir<small>${S.later.length} vidéo${S.later.length > 1 ? 's' : ''}</small></h2><button data-act="clearLater">Vider la liste</button></div>
     <div class="list">${S.later.map(v => videoCard(v, v.chTitle, 'later')).join('')}</div>`;
+}
+
+/* ---------- Filtres (global / catégorie / youtubeur) + IA ---------- */
+const FUNNEL = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/></svg>';
+const TYPES = [['video', 'Vidéos'], ['short', 'Shorts'], ['live', 'Lives']];
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const words = t => norm(t).split(',').map(w => w.trim()).filter(Boolean);
+function cleanFilter(f){
+  if (!f) return null;
+  const t = f.types || {};
+  const o = {types:{video:t.video !== false, short:t.short !== false, live:t.live !== false}, inc:(f.inc || '').trim(), exc:(f.exc || '').trim(), ai:(f.ai || '').trim()};
+  return (o.inc || o.exc || o.ai || !o.types.video || !o.types.short || !o.types.live) ? o : null;
+}
+const hasF = f => !!cleanFilter(f);
+function levelOk(f, v){
+  if (!f) return true;
+  if (f.types && f.types[v.type || 'video'] === false) return false;
+  const text = norm(v.title + ' ' + (v.desc || ''));
+  const inc = words(f.inc), exc = words(f.exc);
+  if (inc.length && !inc.some(w => text.includes(w))) return false;
+  if (exc.some(w => text.includes(w))) return false;
+  return true;
+}
+function levelsFor(v){
+  const ch = S.channels.find(c => c.id === v.ch);
+  return [S.filters.global, ch?.cat && S.filters.cats[ch.cat], S.filters.chans[v.ch]].filter(Boolean);
+}
+function hash(t){ let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
+const aiKey = (rule, id) => hash(rule) + ':' + id;
+let aiBusy = false, aiOff = false, aiWarned = false;
+function visible(v){
+  const lv = levelsFor(v);
+  if (!lv.every(l => levelOk(l, v))) return false;
+  for (const l of lv) if (l.ai && S.aiCache[aiKey(l.ai, v.id)] === 0) return false;
+  return true;
+}
+function filtersPayload(){
+  return {global:cleanFilter(S.filters.global), cats:S.filters.cats, chans:S.filters.chans, chanCat:Object.fromEntries(S.channels.map(c => [c.id, c.cat || '']))};
+}
+async function runAI(){
+  if (aiBusy || aiOff || !S.workerUrl) return;
+  const jobs = new Map();
+  for (const ch of S.channels) for (const v of S.videos[ch.id] || []){
+    const lv = levelsFor(v);
+    if (!lv.every(l => levelOk(l, v))) continue;          // les mots-clés d'abord : l'IA ne voit que ce qui passe
+    for (const l of lv) if (l.ai && !(aiKey(l.ai, v.id) in S.aiCache)){
+      if (!jobs.has(l.ai)) jobs.set(l.ai, []);
+      jobs.get(l.ai).push(v);
+    }
+  }
+  if (!jobs.size) return;
+  aiBusy = true; let calls = 0, changed = false;
+  try {
+    for (const [rule, list] of jobs) for (let i = 0; i < list.length && calls < 6; i += 10){
+      const chunk = list.slice(i, i + 10); calls++;
+      const res = await wkPost('ai', {rule, items:chunk.map(v => ({id:v.id, title:v.title, desc:(v.desc || '').slice(0, 300)}))});
+      const ok = new Set(res.ok || []);
+      for (const v of chunk) S.aiCache[aiKey(rule, v.id)] = ok.has(v.id) ? 1 : 0;
+      changed = true;
+    }
+  } catch(e){
+    if (/IA pas configurée/.test(e.message)) aiOff = true;
+    if (!aiWarned){ toast('Filtre IA : ' + e.message); aiWarned = true; }
+  }
+  aiBusy = false;
+  if (changed){ save(); render(true); }
+}
+let fTarget = null;
+const fGet = t => t.kind === 'global' ? S.filters.global : t.kind === 'cat' ? S.filters.cats[t.id] : S.filters.chans[t.id];
+function fSet(t, f){
+  if (t.kind === 'global') S.filters.global = f;
+  else { const box = t.kind === 'cat' ? S.filters.cats : S.filters.chans; if (f) box[t.id] = f; else delete box[t.id]; }
+}
+function fTitle(t){
+  if (t.kind === 'global') return 'Toutes les chaînes';
+  if (t.kind === 'cat') return 'Catégorie « ' + (S.categories.find(c => c.id === t.id)?.name || '') + ' »';
+  return S.channels.find(c => c.id === t.id)?.title || '';
+}
+function openFilter(kind, id){
+  fTarget = {kind, id};
+  const f = fGet(fTarget) || {}, ty = f.types || {};
+  $('#sheet').innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Filtres">
+    <div class="shead"><div><h2 style="margin:0">Filtres</h2><div class="muted small">${esc(fTitle(fTarget))}</div></div>
+      <button class="icon" data-act="fClose" aria-label="Fermer">✕</button></div>
+    <h3>Afficher</h3>
+    <div class="types">${TYPES.map(([k, l]) => `<label class="tchip"><input type="checkbox" id="ft_${k}" ${ty[k] === false ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div>
+    <h3>Doit contenir au moins un de ces mots</h3>
+    <input id="fInc" value="${esc(f.inc || '')}" placeholder="minecraft, survie" autocomplete="off" autocapitalize="off">
+    <h3>Masquer si contient</h3>
+    <input id="fExc" value="${esc(f.exc || '')}" placeholder="sponsor, réaction" autocomplete="off" autocapitalize="off">
+    <p class="muted small">Le site cherche dans le titre et la description de la vidéo. Sépare les mots par des virgules.</p>
+    <h3>Filtre IA</h3>
+    <textarea id="fAi" rows="3" placeholder="Ex : seulement les vidéos de survie, pas les réactions ni les annonces">${esc(f.ai || '')}</textarea>
+    <p class="muted small">L’IA ne trie que les vidéos qui passent déjà les filtres de mots, pour économiser.${aiOff ? ' <span style="color:var(--signal)">L’IA n’est pas encore activée sur ton worker (voir Réglages → Filtres).</span>' : ''}</p>
+    <div class="row" style="margin-top:16px"><button class="primary" data-act="fSave">Enregistrer</button><button data-act="fClear">Effacer ce filtre</button></div>
+  </div>`;
+  $('#sheet').classList.add('open');
+}
+function closeSheet(){ $('#sheet').classList.remove('open'); fTarget = null; }
+function saveFilter(clear){
+  const f = clear ? null : cleanFilter({
+    types:Object.fromEntries(TYPES.map(([k]) => [k, $('#ft_' + k).checked])),
+    inc:$('#fInc').value, exc:$('#fExc').value, ai:$('#fAi').value,
+  });
+  fSet(fTarget, f); save(); closeSheet(); render(); syncPush(); runAI();
+  toast(f ? 'Filtre enregistré' : 'Filtre effacé');
 }
 
 /* ---------- Thème jour / nuit ---------- */
@@ -551,7 +681,7 @@ function groupedList(vids, byId){
 const skeleton = () => `<div class="list">${Array.from({length:4}, () => `<div class="video skel"><div class="vlink"><div class="thumb"></div>
   <div class="info" style="flex:1;gap:10px"><div class="sk" style="width:90%"></div><div class="sk" style="width:60%"></div><div class="sk" style="width:35%"></div></div></div></div>`).join('')}</div>`;
 let lastCounts = {};
-const unseenCount = () => Object.values(S.videos).flat().filter(v => !S.seen[v.id]).length;
+const unseenCount = () => Object.values(S.videos).flat().filter(v => !S.seen[v.id] && visible(v)).length;
 const chVisible = ch => filter === 'all' || (filter === 'fav' && ch.fav) || ch.cat === filter || (filter === 'none' && !ch.cat);
 const catOpts = sel => `<option value="">Sans catégorie</option>` +
   S.categories.map(c => `<option value="${esc(c.id)}" ${sel === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -583,6 +713,7 @@ function moveInd(){
   ind.style.left = (r.left - p.left + r.width * .2) + 'px'; ind.style.width = (r.width * .6) + 'px';
 }
 addEventListener('resize', moveInd);
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').classList.contains('open')) closeSheet(); });
 
 function renderFeed(){
   const chips = [['all', 'Tout'], ['fav', '★ Favoris'], ...S.categories.map(c => [c.id, c.name])];
@@ -591,13 +722,16 @@ function renderFeed(){
     `<button class="chip ${filter === id ? 'active' : ''}" data-act="filter" data-id="${esc(id)}">${esc(name)}</button>`).join('')}</div>`;
   const byId = Object.fromEntries(S.channels.map(c => [c.id, c]));
   let vids = S.channels.filter(chVisible).flatMap(c => S.videos[c.id] || []);
-  const nNew = vids.filter(v => !S.seen[v.id]).length;
+  const nHidden = vids.filter(v => !visible(v)).length;
+  if (!S.showHidden) vids = vids.filter(visible);
+  const nNew = vids.filter(v => !S.seen[v.id] && visible(v)).length;
   if (S.onlyNew) vids = vids.filter(v => !S.seen[v.id]);
   vids.sort((a, b) => new Date(b.date) - new Date(a.date));
   h += `<div class="bar"><div class="seg">
       <button class="${S.onlyNew ? 'on' : ''}" data-act="onlyNew" data-v="1">Nouvelles (${nNew})</button>
       <button class="${S.onlyNew ? '' : 'on'}" data-act="onlyNew" data-v="0">Toutes</button></div>
-      ${nNew ? '<button data-act="seenAll">Tout marquer comme vu</button>' : ''}</div>`;
+      ${nNew ? '<button data-act="seenAll">Tout marquer comme vu</button>' : ''}</div>
+    ${nHidden ? `<button class="linkbtn" data-act="toggleHidden">${nHidden} vidéo${nHidden > 1 ? 's' : ''} masquée${nHidden > 1 ? 's' : ''} par tes filtres : ${S.showHidden ? 'les cacher' : 'les afficher'}</button>` : ''}`;
   if (!ready()) h += empty('⚙️', 'Commence par configurer ton worker', 'C’est gratuit et ça prend 5 minutes.', 'settings', 'Aller aux réglages');
   else if (!S.channels.length) h += empty('📺', 'Aucune chaîne suivie', 'Ajoute les chaînes dont tu veux voir les vidéos.', 'channels', 'Ajouter des chaînes');
   else if (!vids.length && busy && !Object.keys(S.videos).length) h += skeleton();
@@ -620,7 +754,8 @@ function renderChannels(){
     const list = S.channels.filter(ch => (ch.cat || '') === (g ? g.id : ''));
     if (!g && !list.length) return;
     h += `<div class="group"><div class="ghead"><strong>${g ? esc(g.name) : 'Sans catégorie'} <span class="muted small">(${list.length})</span></strong>
-      ${g ? `<button class="icon" data-act="catUp" data-id="${g.id}" title="Monter">↑</button>
+      ${g ? `<button class="icon ${hasF(S.filters.cats[g.id]) ? 'fon' : ''}" data-act="fOpen" data-kind="cat" data-id="${g.id}" title="Filtres de la catégorie" aria-label="Filtres de la catégorie">${FUNNEL}</button>
+             <button class="icon" data-act="catUp" data-id="${g.id}" title="Monter">↑</button>
              <button class="icon" data-act="catDown" data-id="${g.id}" title="Descendre">↓</button>
              <button class="icon" data-act="catRename" data-id="${g.id}" title="Renommer">✎</button>
              <button class="icon" data-act="catDel" data-id="${g.id}" title="Supprimer">✕</button>` : ''}</div>`;
@@ -634,6 +769,7 @@ function renderChannels(){
         ${unseen ? ` <span class="pill">${unseen} nouv.</span>` : ''}
         <div class="muted small">${last ? 'Dernière : ' + esc(last.title) + ' · ' + ago(last.date) : '—'}</div></div>
         <div class="ctrls">
+          <button class="icon ${hasF(S.filters.chans[ch.id]) ? 'fon' : ''}" data-act="fOpen" data-kind="chan" data-id="${ch.id}" title="Filtres de ce youtubeur" aria-label="Filtres de ce youtubeur">${FUNNEL}</button>
           <button class="icon ${ch.fav ? 'fav' : ''}" data-act="fav" data-id="${ch.id}" title="Favori">${ch.fav ? '★' : '☆'}</button>
           <button class="icon" data-act="up" data-id="${ch.id}" title="Monter">↑</button>
           <button class="icon" data-act="down" data-id="${ch.id}" title="Descendre">↓</button>
@@ -702,6 +838,14 @@ function renderSettings(){
     </select></div>
     <p class="small" id="quotaInfo">${quotaText()}</p>
     ${!S.push && notifSupported ? `<label class="switch" style="margin-top:10px"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Notifs simples tant que le site est ouvert</label>` : ''}</section>
+  <section class="card"><h2>Filtres</h2>
+    <p class="muted small">Le filtre global s’applique à toutes les chaînes, aux vidéos affichées comme aux notifications. Pour filtrer une catégorie ou un youtubeur, utilise l’entonnoir dans l’onglet Chaînes.</p>
+    <div class="row"><button data-act="fOpen" data-kind="global" data-id="">Modifier le filtre global</button>${hasF(S.filters.global) ? '<span class="ok">✓ Actif</span>' : ''}</div>
+    <details><summary>Activer le filtre IA sur Cloudflare (une fois)</summary><ol>
+      <li>Recolle le nouveau <a href="https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js" target="_blank" rel="noopener">worker.js</a> dans ton worker (<b>Edit code</b> → <b>Deploy</b>).</li>
+      <li>Ouvre ton worker → <b>Bindings</b> → <b>Add binding</b> → <b>Workers AI</b>.</li>
+      <li>Variable name : <b>AI</b> → <b>Add binding</b>.</li>
+    </ol><p class="muted small">L’IA de Cloudflare est gratuite jusqu’à une limite chaque jour. Le site ne lui envoie que les vidéos qui passent tes filtres de mots, et ne juge chaque vidéo qu’une seule fois.</p></details></section>
   <section class="card"><h2>Apparence</h2>
     <div class="row"><span>Thème</span><select data-act="themeSel">
       ${[['auto', 'Automatique (comme ton appareil)'], ['light', '☀️ Jour'], ['dark', '🌙 Nuit']].map(([v, l]) => `<option value="${v}" ${S.theme === v ? 'selected' : ''}>${l}</option>`).join('')}
@@ -728,6 +872,7 @@ function moveCat(id, dir){
 
 document.addEventListener('click', async e => {
   const vid = e.target.closest('[data-vid]');
+  if (e.target === $('#sheet')){ closeSheet(); return; }
   if (vid){ S.seen[vid.dataset.vid] = 1; save(); setTimeout(render, 400); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const id = el.dataset.id;
@@ -756,13 +901,18 @@ document.addEventListener('click', async e => {
       S.channels.filter(chVisible).forEach(c => (S.videos[c.id] || []).forEach(v => S.seen[v.id] = 1));
       save(); render(); break;
     case 'refresh': refreshAll(true); break;
+    case 'fOpen': openFilter(el.dataset.kind, id); break;
+    case 'fClose': closeSheet(); break;
+    case 'fSave': saveFilter(false); break;
+    case 'fClear': saveFilter(true); break;
+    case 'toggleHidden': S.showHidden = !S.showHidden; save(); render(); break;
     case 'theme': setTheme(effTheme() === 'light' ? 'dark' : 'light', el); break;
     case 'fav': { const c = S.channels.find(c => c.id === id); c.fav = !c.fav; save(); render(); break; }
     case 'up': moveCh(id, -1); break;
     case 'down': moveCh(id, 1); break;
     case 'delch': {
       const c = S.channels.find(c => c.id === id);
-      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; save(); render(); syncPush(); }
+      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; delete S.filters.chans[id]; save(); render(); syncPush(); }
       break; }
     case 'catUp': moveCat(id, -1); break;
     case 'catDown': moveCat(id, 1); break;
@@ -774,7 +924,7 @@ document.addEventListener('click', async e => {
     case 'catDel': {
       const c = S.categories.find(c => c.id === id);
       if (confirm('Supprimer la catégorie « ' + c.name + ' » ? Ses chaînes iront dans « Sans catégorie ».')){
-        S.categories = S.categories.filter(x => x.id !== id);
+        S.categories = S.categories.filter(x => x.id !== id); delete S.filters.cats[id];
         S.channels.forEach(ch => { if (ch.cat === id) ch.cat = ''; });
         if (filter === id) filter = 'all';
         save(); render();
@@ -813,7 +963,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', async e => {
   const el = e.target;
-  if (el.dataset.act === 'setcat'){ const c = S.channels.find(c => c.id === el.dataset.id); c.cat = el.value; save(); render(); }
+  if (el.dataset.act === 'setcat'){ const c = S.channels.find(c => c.id === el.dataset.id); c.cat = el.value; save(); render(); syncPush(); }
   else if (el.dataset.act === 'themeSel'){ setTheme(el.value, el); }
   else if (el.dataset.act === 'interval'){ S.intervalSec = +el.value; save(); $('#quotaInfo').innerHTML = quotaText(); }
   else if (el.dataset.act === 'notif'){

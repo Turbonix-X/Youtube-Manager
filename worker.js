@@ -6,16 +6,19 @@
 // Réglages à faire une fois dans Cloudflare (voir Réglages du site) :
 //   - Liaison KV nommée  MONFIL   (pour retenir tes abonnements aux notifs)
 //   - Déclencheur Cron   * * * * * (toutes les minutes)
+//   - Liaison Workers AI nommée  AI  (optionnel : pour le filtre IA)
 //
 // GET  ?ping                     -> test
 // GET  ?resolve=@nom ou lien     -> infos d'une chaîne
 // GET  ?channels=UC..,UC..       -> dernières vidéos (40 chaînes max par appel)
 // GET  ?vapid                    -> clé publique pour les notifications
-// POST ?subscribe / ?sync / ?unsubscribe / ?test
+// POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 
-const MAX_CHANNELS = 40;   // limite du plan gratuit : 50 requêtes sortantes par appel
-const CRON_BATCH = 30;     // chaînes vérifiées par minute (on tourne si tu en as plus)
-const MAX_PUSH = 12;       // notifications envoyées au maximum par minute
+const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
+const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
+const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
+const MAX_AI = 4;          // appels à l'IA au maximum par minute (vérification automatique)
+const AI_MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.2-3b-instruct'];
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (compatible; MonFil/2.0)',
   'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
@@ -27,7 +30,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors() });
     const q = new URL(request.url).searchParams;
     try {
-      if (q.has('ping')) return json({ ok: true, push: !!env.MONFIL });
+      if (q.has('ping')) return json({ ok: true, push: !!env.MONFIL, ai: !!env.AI });
       if (q.has('resolve')) return json(await resolveChannel(q.get('resolve')));
       if (q.has('channels')) {
         const ids = cleanIds(q.get('channels').split(',')).slice(0, MAX_CHANNELS);
@@ -42,12 +45,16 @@ export default {
         return json({ key: (await ensureVapid(env)).pub });
       }
       if (request.method === 'POST') {
-        needKV(env);
+        if (!q.has('ai')) needKV(env);
         const body = await request.json().catch(() => ({}));
         if (q.has('subscribe')) return json(await subscribe(env, body));
         if (q.has('sync')) return json(await sync(env, body));
         if (q.has('unsubscribe')) return json(await unsubscribe(env, body));
         if (q.has('test')) return json(await testPush(env, body));
+        if (q.has('ai')) {
+          if (!env.AI) fail('IA pas configurée : ajoute la liaison « Workers AI » nommée AI au worker', 501);
+          return json({ ok: await aiJudge(env, body.rule, body.items) });
+        }
       }
       return json({ error: 'Requête inconnue' }, 400);
     } catch (e) {
@@ -116,14 +123,28 @@ export function parseFeed(xml) {
     const e = part.split('</entry>')[0];
     const id = tag(e, 'yt:videoId');
     if (!id) continue;
-    videos.push({ id, title: tag(e, 'title'), date: tag(e, 'published'), thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` });
+    const link = (e.match(/<link rel="alternate" href="([^"]+)"/) || [])[1] || '';
+    videos.push({
+      id, title: tag(e, 'title'), date: tag(e, 'published'), thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      type: link.includes('/shorts/') ? 'short' : 'video',
+      desc: tag(e, 'media:description').slice(0, 500),
+    });
   }
   return { title: tag(parts[0], 'title'), videos };
 }
-async function fetchFeed(id) {
-  const r = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}&_=${Date.now()}`, { headers: HEADERS });
+async function fetchFeed(id, withLives = true) {
+  const get = url => fetch(url + '&_=' + Date.now(), { headers: HEADERS });
+  const [r, rl] = await Promise.all([
+    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`),
+    withLives ? get(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULV${id.slice(2)}`).catch(() => null) : null,
+  ]);
   if (!r.ok) throw new Error('YouTube a répondu ' + r.status);
-  return parseFeed(await r.text());
+  const feed = parseFeed(await r.text());
+  if (rl && rl.ok) {
+    const lives = new Set(parseFeed(await rl.text()).videos.map(v => v.id));
+    for (const v of feed.videos) if (lives.has(v.id)) v.type = 'live';
+  }
+  return feed;
 }
 export function channelFromPage(html) {
   const id = (html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/) ||
@@ -146,7 +167,7 @@ async function resolveChannel(input) {
     info = channelFromPage(await r.text());
     if (!info.id) fail('Chaîne introuvable', 404);
   }
-  if (!info.title) { try { info.title = (await fetchFeed(info.id)).title; } catch (e) {} }
+  if (!info.title) { try { info.title = (await fetchFeed(info.id, false)).title; } catch (e) {} }
   if (!info.title) fail('Chaîne introuvable', 404);
   return info;
 }
@@ -171,6 +192,7 @@ async function subscribe(env, body) {
     endpoint: s.endpoint,
     keys: { p256dh: s.keys.p256dh, auth: s.keys.auth },
     channels: cleanIds(body.channels),
+    filters: cleanFilters(body.filters),
     site: /^https:\/\//.test(body.site || '') ? body.site : '',
   });
   await kvPut(env, 'subs', subs.slice(-20));
@@ -181,7 +203,10 @@ async function sync(env, body) {
   const sub = subs.find(x => x.endpoint === body.endpoint);
   if (!sub) fail('Abonnement introuvable : réactive les notifications', 404);
   const ch = cleanIds(body.channels);
-  if (ch.join() !== sub.channels.join()) { sub.channels = ch; await kvPut(env, 'subs', subs); }
+  const f = cleanFilters(body.filters);
+  if (ch.join() !== sub.channels.join() || JSON.stringify(f) !== JSON.stringify(sub.filters || null)) {
+    sub.channels = ch; sub.filters = f; await kvPut(env, 'subs', subs);
+  }
   return { ok: true };
 }
 async function unsubscribe(env, body) {
@@ -237,9 +262,10 @@ export async function runCron(env) {
   news.sort((a, b) => new Date(b.date) - new Date(a.date));
 
   let budget = MAX_PUSH;
+  const aiBudget = { n: MAX_AI };
   const dead = [];
   for (const sub of subs) {
-    const mine = news.filter(v => sub.channels.includes(v.ch));
+    const mine = await applyFilters(env, sub.filters, news.filter(v => sub.channels.includes(v.ch)), aiBudget);
     if (!mine.length || budget <= 0) continue;
     const msgs = mine.length <= 3
       ? mine.map(v => ({ title: v.chTitle + ' a publié', body: v.title, url: 'https://www.youtube.com/watch?v=' + v.id, icon: v.thumb, tag: v.id }))
@@ -253,6 +279,76 @@ export async function runCron(env) {
     }
   }
   if (dead.length) await kvPut(env, 'subs', subs.filter(s => !dead.includes(s.endpoint)));
+}
+
+/* ---------- Filtres (mots-clés, types, IA) ---------- */
+// Même logique que dans le site : un filtre global, un par catégorie, un par chaîne.
+// Chaque filtre : { types:{video,short,live}, inc:'mots, séparés', exc:'mots', ai:'phrase' }
+function cleanFilter(f) {
+  if (!f || typeof f !== 'object') return null;
+  const t = f.types || {};
+  const o = {
+    types: { video: t.video !== false, short: t.short !== false, live: t.live !== false },
+    inc: String(f.inc || '').slice(0, 300), exc: String(f.exc || '').slice(0, 300), ai: String(f.ai || '').slice(0, 300),
+  };
+  return (o.inc || o.exc || o.ai || !o.types.video || !o.types.short || !o.types.live) ? o : null;
+}
+export function cleanFilters(F) {
+  if (!F || typeof F !== 'object') return null;
+  const map = (obj, keyOk) => {
+    const out = {};
+    for (const k of Object.keys(obj || {}).slice(0, 500)) { const c = cleanFilter(obj[k]); if (c && keyOk(k)) out[k] = c; }
+    return out;
+  };
+  const chanCat = {};
+  for (const [k, v] of Object.entries(F.chanCat || {}).slice(0, 500)) if (/^UC[\w-]{22}$/.test(k) && typeof v === 'string') chanCat[k] = v.slice(0, 20);
+  return { global: cleanFilter(F.global), cats: map(F.cats, k => k.length <= 20), chans: map(F.chans, k => /^UC[\w-]{22}$/.test(k)), chanCat };
+}
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const words = s => norm(s).split(',').map(w => w.trim()).filter(Boolean);
+export function levelOk(f, v) {
+  if (!f) return true;
+  if (f.types && f.types[v.type || 'video'] === false) return false;
+  const text = norm(v.title + ' ' + (v.desc || ''));
+  const inc = words(f.inc), exc = words(f.exc);
+  if (inc.length && !inc.some(w => text.includes(w))) return false;
+  if (exc.some(w => text.includes(w))) return false;
+  return true;
+}
+const levelsFor = (F, v) => F ? [F.global, F.cats?.[F.chanCat?.[v.ch]], F.chans?.[v.ch]].filter(Boolean) : [];
+export async function applyFilters(env, F, vids, aiBudget) {
+  const passed = vids.filter(v => levelsFor(F, v).every(l => levelOk(l, v)));
+  if (!env.AI) return passed;
+  const rules = new Map();
+  for (const v of passed) for (const l of levelsFor(F, v)) if (l.ai) { if (!rules.has(l.ai)) rules.set(l.ai, []); rules.get(l.ai).push(v); }
+  const refused = new Set();
+  for (const [rule, list] of rules) {
+    if (aiBudget.n-- <= 0) break;
+    try {
+      const ok = new Set(await aiJudge(env, rule, list.slice(0, 10)));
+      for (const v of list.slice(0, 10)) if (!ok.has(v.id)) refused.add(v.id);
+    } catch (e) { /* si l'IA ne répond pas, on laisse passer */ }
+  }
+  return passed.filter(v => !refused.has(v.id));
+}
+export async function aiJudge(env, rule, items) {
+  rule = String(rule || '').slice(0, 300);
+  items = (Array.isArray(items) ? items : []).slice(0, 10).map(v => ({ id: String(v.id || ''), title: String(v.title || '').slice(0, 200), desc: String(v.desc || '') }));
+  if (!rule || !items.length) return [];
+  const list = items.map((v, i) => `${i + 1}. ${v.title} — ${v.desc.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n');
+  const messages = [
+    { role: 'system', content: "Tu tries des vidéos YouTube selon le critère de l'utilisateur. Réponds UNIQUEMENT avec les numéros des vidéos qui correspondent au critère, séparés par des virgules (exemple : 1, 3). Si aucune ne correspond, réponds AUCUNE." },
+    { role: 'user', content: `Critère : ${rule}\n\nVidéos :\n${list}` },
+  ];
+  let out, last;
+  for (const m of AI_MODELS) {
+    try { out = await env.AI.run(m, { messages, max_tokens: 60, temperature: 0 }); break; } catch (e) { last = e; }
+  }
+  if (!out) throw last || new Error('IA indisponible');
+  const txt = String(out.response ?? out.result?.response ?? '');
+  if (/aucune/i.test(txt) && !/\d/.test(txt)) return [];
+  const nums = new Set((txt.match(/\d+/g) || []).map(Number));
+  return items.filter((v, i) => nums.has(i + 1)).map(v => v.id);
 }
 
 /* ---------- Web Push (VAPID + chiffrement aes128gcm) ---------- */
