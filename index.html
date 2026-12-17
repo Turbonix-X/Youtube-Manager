@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f0f10">
+<title>Mon Fil YouTube</title>
+<style>
+:root{--bg:#0f0f10;--card:#18181b;--card2:#26262b;--text:#f2f2f2;--muted:#9a9aa3;--accent:#ff3b3b;--gold:#ffc23d;--line:#2d2d33}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);-webkit-tap-highlight-color:transparent}
+a{color:inherit}
+header{position:sticky;top:0;z-index:10;background:rgba(15,15,16,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:10px;padding:12px 16px;max-width:860px;margin:0 auto}
+.logo{width:32px;height:23px;background:var(--accent);border-radius:7px;display:grid;place-items:center;flex:none}
+.logo:after{content:"";border-left:9px solid #fff;border-top:6px solid transparent;border-bottom:6px solid transparent;margin-left:3px}
+h1{font-size:18px;margin:0;flex:1}
+h2{font-size:16px;margin:0 0 12px}
+button,select,input{font:inherit;color:var(--text)}
+button{cursor:pointer;border:none;border-radius:9px;background:var(--card2);padding:9px 13px}
+button:active{transform:scale(.97)}
+button.primary{background:var(--accent);color:#fff;font-weight:600}
+button.danger{background:#3a1515;color:#ff8a8a}
+button.icon{background:transparent;padding:6px 8px;font-size:17px;line-height:1}
+button.icon.fav{color:var(--gold)}
+input,select{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;min-width:0}
+input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.tabs{display:flex;max-width:860px;margin:0 auto}
+.tab{flex:1;background:none;border-radius:0;border-bottom:3px solid transparent;color:var(--muted);padding:11px 4px;font-weight:600}
+.tab.active{color:var(--text);border-color:var(--accent)}
+.count{background:var(--accent);color:#fff;border-radius:999px;padding:1px 7px;font-size:12px;margin-left:4px}
+main{max-width:860px;margin:0 auto;padding:14px 14px 60px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{white-space:nowrap;border-radius:999px;padding:7px 14px;font-size:14px}
+.chip.active{background:var(--text);color:var(--bg)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.seg{display:flex;background:var(--card2);border-radius:10px;padding:3px}
+.seg button{background:none;padding:6px 12px;font-size:14px;color:var(--muted)}
+.seg button.on{background:var(--bg);color:var(--text)}
+.list{display:flex;flex-direction:column;gap:10px}
+.video{display:flex;gap:12px;text-decoration:none;background:var(--card);border-radius:12px;padding:8px;border:1px solid transparent}
+.video.new{border-color:rgba(255,59,59,.45)}
+.video:hover{background:var(--card2)}
+.thumb{position:relative;width:168px;flex:none;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#000}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.badge{position:absolute;top:6px;left:6px;background:var(--accent);color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;letter-spacing:.5px}
+.info{min-width:0;padding-top:2px}
+.vt{font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:5px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.center{text-align:center}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input{flex:1 1 180px}
+.group{margin-bottom:14px}
+.ghead{display:flex;align-items:center;gap:4px;padding:6px 4px 8px}
+.ghead strong{flex:1;font-size:15px}
+.chrow{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 10px;margin-bottom:6px;flex-wrap:wrap}
+.av{width:40px;height:40px;border-radius:50%;flex:none;background:var(--card2)}
+.chinfo{flex:1 1 160px;min-width:0}
+.chname{font-weight:600;text-decoration:none}
+.chinfo .small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{background:var(--accent);color:#fff;border-radius:999px;padding:0 6px;font-size:11px;font-weight:700}
+.ctrls{display:flex;align-items:center;gap:2px;margin-left:auto}
+.ctrls select{padding:5px 6px;font-size:13px;max-width:130px}
+.empty{text-align:center;padding:40px 16px}
+.empty .big{font-size:42px}
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--gold)}
+ol{padding-left:20px;line-height:1.6}
+ol a{color:var(--gold)}
+label.switch{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+label.switch input{width:20px;height:20px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(120px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;transition:transform .25s;z-index:50;max-width:90vw;text-align:center}
+#toast.show{transform:translateX(-50%) translateY(0)}
+.spin{animation:spin 1s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:520px){.thumb{width:128px}.vt{font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="logo"></div>
+    <h1>Mon Fil</h1>
+    <button class="icon" data-act="refresh" title="Vérifier maintenant"><span id="refIcon">⟳</span></button>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main id="main"></main>
+<div id="toast"></div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+
+<script>
+const KEY = 'monfil_v1';
+const API = 'https://www.googleapis.com/youtube/v3/';
+const defaults = () => ({workerUrl:'', apiKey:'', categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
+let S = load();
+const useWorker = () => !!S.workerUrl;
+const ready = () => !!(S.workerUrl || S.apiKey);
+let tab = ready() ? 'feed' : 'settings';
+let filter = 'all';
+let busy = false;
+let swReg = null;
+
+function load(){
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d){ if (!d.intervalSec && d.interval) d.intervalSec = d.interval * 60; delete d.interval; return Object.assign(defaults(), d); }
+  } catch(e){}
+  return defaults();
+}
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){ toast("Impossible d'enregistrer"); }
+}
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2, 10);
+const ytUrl = id => 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function ago(d){
+  const s = (Date.now() - new Date(d)) / 1000;
+  if (s < 60) return "à l'instant";
+  const m = s / 60; if (m < 60) return `il y a ${Math.floor(m)} min`;
+  const h = m / 60; if (h < 24) return `il y a ${Math.floor(h)} h`;
+  const j = h / 24; if (j < 30) return `il y a ${Math.floor(j)} j`;
+  return new Date(d).toLocaleDateString('fr-FR');
+}
+
+/* ---------- Quota (remis à zéro chaque jour à minuit, heure du Pacifique) ---------- */
+const quotaDay = () => new Date().toLocaleDateString('en-CA', {timeZone:'America/Los_Angeles'});
+function quotaUsed(){ if (S.quota.day !== quotaDay()) S.quota = {day:quotaDay(), used:0}; return S.quota.used; }
+function fmtInterval(sec){ return sec < 60 ? sec + ' s' : (sec / 60) + ' min'; }
+function hoursLeft(sec){ // combien d'heures le quota tient avec ce rythme
+  const perHour = S.channels.length * 3600 / sec;
+  return perHour ? (QUOTA_MAX - quotaUsed()) / perHour : Infinity;
+}
+
+/* ---------- Cloudflare Worker (flux RSS, sans quota) ---------- */
+async function wk(params){
+  const u = new URL(S.workerUrl);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  let r;
+  try { r = await fetch(u.toString()); } catch(e){ throw new Error('Worker injoignable (vérifie son adresse)'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || ('Erreur du worker ' + r.status));
+  return j;
+}
+
+/* ---------- API YouTube ---------- */
+async function api(path, params){
+  if (!S.apiKey) throw new Error('Ajoute ta clé API dans Réglages');
+  const u = new URL(API + path);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  u.searchParams.set('key', S.apiKey);
+  quotaUsed(); S.quota.used += 1;
+  const r = await fetch(u.toString());
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error?.message || ('Erreur ' + r.status));
+  return j;
+}
+function parseInput(s){
+  s = s.trim();
+  let m = s.match(/(UC[\w-]{22})/); if (m) return {id:m[1]};
+  m = s.match(/@([^\/?#\s]+)/); if (m) return {handle:'@' + decodeURIComponent(m[1])};
+  m = s.match(/youtube\.com\/user\/([^\/?#\s]+)/); if (m) return {user:m[1]};
+  m = s.match(/youtube\.com\/c\/([^\/?#\s]+)/); if (m) return {handle:'@' + m[1]};
+  return {handle:'@' + s.replace(/^@/, '')};
+}
+async function addChannel(input, cat){
+  let ch;
+  if (useWorker()){
+    const c = await wk({resolve:input});
+    if (S.channels.some(x => x.id === c.id)) throw new Error('Cette chaîne est déjà dans ta liste');
+    ch = {id:c.id, title:c.title, thumb:c.thumb || '', uploads:'UU' + c.id.slice(2), cat:cat || '', fav:false, init:false};
+  } else ch = await addChannelApi(input, cat);
+  S.channels.push(ch);
+  await fetchChannel(ch);
+  save(); render();
+  toast(ch.title + ' ajoutée !');
+}
+async function addChannelApi(input, cat){
+  const p = parseInput(input);
+  const params = {part:'snippet,contentDetails'};
+  if (p.id) params.id = p.id; else if (p.user) params.forUsername = p.user; else params.forHandle = p.handle;
+  const j = await api('channels', params);
+  const c = j.items && j.items[0];
+  if (!c) throw new Error('Chaîne introuvable');
+  if (S.channels.some(x => x.id === c.id)) throw new Error('Cette chaîne est déjà dans ta liste');
+  const ch = {
+    id:c.id, title:c.snippet.title,
+    thumb:c.snippet.thumbnails?.default?.url || '',
+    uploads:c.contentDetails.relatedPlaylists.uploads,
+    cat:cat || '', fav:false, init:false
+  };
+  return ch;
+}
+async function fetchChannel(ch){
+  if (useWorker()){
+    const d = (await wk({channels:ch.id}))[ch.id];
+    if (!d || d.error) throw new Error(d?.error || 'Pas de réponse pour ' + ch.title);
+    return applyVideos(ch, d.videos || []);
+  }
+  const j = await api('playlistItems', {part:'snippet,contentDetails', playlistId:ch.uploads, maxResults:8});
+  const vids = (j.items || [])
+    .filter(i => !['Private video','Deleted video'].includes(i.snippet.title))
+    .map(i => ({
+      id:i.contentDetails.videoId, title:i.snippet.title, ch:ch.id,
+      thumb:i.snippet.thumbnails?.medium?.url || i.snippet.thumbnails?.default?.url || '',
+      date:i.contentDetails.videoPublishedAt || i.snippet.publishedAt
+    }));
+  return applyVideos(ch, vids);
+}
+function applyVideos(ch, list){
+  const vids = list.map(v => ({...v, ch:ch.id})).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 10);
+  const known = new Set((S.videos[ch.id] || []).map(v => v.id));
+  const fresh = [];
+  for (const v of vids){
+    if (!ch.init) S.seen[v.id] = 1;            // 1er chargement : rien n'est "nouveau"
+    else if (!known.has(v.id) && !S.seen[v.id]) fresh.push(v);
+  }
+  ch.init = true;
+  S.videos[ch.id] = vids;
+  return fresh;
+}
+async function pool(items, n, fn){
+  let i = 0;
+  await Promise.all(Array.from({length:Math.min(n, items.length)}, async () => {
+    while (i < items.length){ const it = items[i++]; await fn(it); }
+  }));
+}
+async function refreshAll(manual){
+  if (busy) return;
+  if (!ready()){ if (manual) toast('Configure ton worker dans Réglages'); return; }
+  if (!S.channels.length){ if (manual) toast('Ajoute des chaînes d’abord'); return; }
+  if (!useWorker() && quotaUsed() + S.channels.length > QUOTA_SAFE){
+    if (S.intervalSec < 900){ S.intervalSec = 900; save(); }
+    if (manual || !refreshAll.warned){ toast('Quota du jour presque épuisé : pause jusqu’à demain'); refreshAll.warned = true; }
+    return;
+  }
+  busy = true; $('#refIcon').classList.add('spin');
+  const fresh = []; let errs = 0, lastErr = '';
+  if (useWorker()){
+    const groups = [];
+    for (let i = 0; i < S.channels.length; i += 40) groups.push(S.channels.slice(i, i + 40));
+    await pool(groups, 3, async g => {
+      try {
+        const j = await wk({channels:g.map(c => c.id).join(',')});
+        for (const ch of g){
+          const d = j[ch.id];
+          if (d && !d.error) fresh.push(...applyVideos(ch, d.videos || []));
+          else { errs++; lastErr = d?.error || 'pas de réponse'; }
+        }
+      } catch(e){ errs += g.length; lastErr = e.message; }
+    });
+  } else {
+    await pool(S.channels, 6, async ch => {
+      try { fresh.push(...await fetchChannel(ch)); } catch(e){ errs++; lastErr = e.message; }
+    });
+  }
+  const keep = new Set(Object.values(S.videos).flat().map(v => v.id));
+  for (const id in S.seen) if (!keep.has(id)) delete S.seen[id];
+  S.lastCheck = Date.now();
+  save(); busy = false; $('#refIcon').classList.remove('spin'); render();
+  if (fresh.length){ notify(fresh); if (manual) toast(fresh.length + ' nouvelle(s) vidéo(s) !'); }
+  else if (manual) toast(errs ? 'Erreur : ' + lastErr : 'Rien de nouveau pour l’instant');
+}
+
+/* ---------- Notifications ---------- */
+async function showNotif(title, body, icon, url){
+  try { if (swReg){ await swReg.showNotification(title, {body, icon, data:{url}, tag:url}); return; } } catch(e){}
+  try { const n = new Notification(title, {body, icon}); n.onclick = () => { window.open(url, '_blank'); n.close(); }; } catch(e){}
+}
+function notify(list){
+  if (!S.notif || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const name = id => S.channels.find(c => c.id === id)?.title || '';
+  if (list.length === 1){
+    const v = list[0];
+    showNotif(name(v.ch) + ' a publié une vidéo', v.title, v.thumb, ytUrl(v.id));
+  } else {
+    showNotif(list.length + ' nouvelles vidéos',
+      list.slice(0, 3).map(v => name(v.ch) + ' : ' + v.title).join('\n'), '', location.href);
+  }
+}
+
+/* ---------- Affichage ---------- */
+const unseenCount = () => Object.values(S.videos).flat().filter(v => !S.seen[v.id]).length;
+const chVisible = ch => filter === 'all' || (filter === 'fav' && ch.fav) || ch.cat === filter || (filter === 'none' && !ch.cat);
+const catOpts = sel => `<option value="">Sans catégorie</option>` +
+  S.categories.map(c => `<option value="${esc(c.id)}" ${sel === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+const empty = (icon, title, text, goTab, btn) => `<div class="empty"><div class="big">${icon}</div><h2>${title}</h2>
+  <p class="muted">${text}</p>${goTab ? `<button class="primary" data-act="tab" data-id="${goTab}">${btn}</button>` : ''}</div>`;
+
+function render(){
+  const n = unseenCount();
+  document.title = (n ? `(${n}) ` : '') + 'Mon Fil YouTube';
+  $('#tabs').innerHTML = [['feed', 'Nouveautés' + (n ? `<span class="count">${n}</span>` : '')], ['channels', 'Mes chaînes'], ['settings', 'Réglages']]
+    .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
+  $('#main').innerHTML = tab === 'feed' ? renderFeed() : tab === 'channels' ? renderChannels() : renderSettings();
+}
+
+function renderFeed(){
+  const chips = [['all', 'Tout'], ['fav', '★ Favoris'], ...S.categories.map(c => [c.id, c.name])];
+  if (S.categories.length && S.channels.some(c => !c.cat)) chips.push(['none', 'Sans catégorie']);
+  let h = `<div class="chips">${chips.map(([id, name]) =>
+    `<button class="chip ${filter === id ? 'active' : ''}" data-act="filter" data-id="${esc(id)}">${esc(name)}</button>`).join('')}</div>`;
+  const byId = Object.fromEntries(S.channels.map(c => [c.id, c]));
+  let vids = S.channels.filter(chVisible).flatMap(c => S.videos[c.id] || []);
+  const nNew = vids.filter(v => !S.seen[v.id]).length;
+  if (S.onlyNew) vids = vids.filter(v => !S.seen[v.id]);
+  vids.sort((a, b) => new Date(b.date) - new Date(a.date));
+  h += `<div class="bar"><div class="seg">
+      <button class="${S.onlyNew ? 'on' : ''}" data-act="onlyNew" data-v="1">Nouvelles (${nNew})</button>
+      <button class="${S.onlyNew ? '' : 'on'}" data-act="onlyNew" data-v="0">Toutes</button></div>
+      ${nNew ? '<button data-act="seenAll">Tout marquer comme vu</button>' : ''}</div>`;
+  if (!ready()) h += empty('⚙️', 'Commence par configurer ton worker', 'C’est gratuit et ça prend 5 minutes.', 'settings', 'Aller aux réglages');
+  else if (!S.channels.length) h += empty('📺', 'Aucune chaîne suivie', 'Ajoute les chaînes dont tu veux voir les vidéos.', 'channels', 'Ajouter des chaînes');
+  else if (!vids.length) h += S.onlyNew ? empty('✅', 'Tu es à jour !', 'Aucune nouvelle vidéo pour l’instant.') : empty('🤷', 'Aucune vidéo', 'Rien dans ce filtre.');
+  else h += `<div class="list">${vids.map(v => {
+    const isNew = !S.seen[v.id];
+    return `<a class="video ${isNew ? 'new' : ''}" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
+      <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge">NOUVEAU</span>' : ''}</div>
+      <div class="info"><div class="vt">${esc(v.title)}</div>
+      <div class="muted small">${esc(byId[v.ch]?.title)} · ${ago(v.date)}</div></div></a>`;
+  }).join('')}</div>`;
+  h += `<p class="muted small center">Dernière vérification : ${S.lastCheck ? ago(S.lastCheck) : 'jamais'}</p>`;
+  return h;
+}
+
+function renderChannels(){
+  let h = `<section class="card"><h2>Ajouter une chaîne</h2>
+    <form id="addForm" class="row"><input id="chInput" placeholder="@nom ou lien de la chaîne" autocomplete="off" autocapitalize="off">
+    <select id="chCat">${catOpts('')}</select><button class="primary" id="addBtn">Ajouter</button></form>
+    <p class="muted small">Exemples : @LEGO ou https://www.youtube.com/@Minecraft</p></section>
+    <section class="card"><h2>Catégories</h2>
+    <form id="catForm" class="row"><input id="catInput" placeholder="Nouvelle catégorie (ex : Minecraft)"><button>Créer</button></form></section>`;
+  const groups = [...S.categories, null];
+  groups.forEach((g, gi) => {
+    const list = S.channels.filter(ch => (ch.cat || '') === (g ? g.id : ''));
+    if (!g && !list.length) return;
+    h += `<div class="group"><div class="ghead"><strong>${g ? esc(g.name) : 'Sans catégorie'} <span class="muted small">(${list.length})</span></strong>
+      ${g ? `<button class="icon" data-act="catUp" data-id="${g.id}" title="Monter">↑</button>
+             <button class="icon" data-act="catDown" data-id="${g.id}" title="Descendre">↓</button>
+             <button class="icon" data-act="catRename" data-id="${g.id}" title="Renommer">✎</button>
+             <button class="icon" data-act="catDel" data-id="${g.id}" title="Supprimer">✕</button>` : ''}</div>`;
+    if (!list.length) h += `<p class="muted small" style="padding:0 6px">Aucune chaîne ici pour l’instant.</p>`;
+    for (const ch of list){
+      const vids = S.videos[ch.id] || [];
+      const last = vids[0];
+      const unseen = vids.filter(v => !S.seen[v.id]).length;
+      h += `<div class="chrow"><img class="av" src="${esc(ch.thumb)}" alt="" loading="lazy">
+        <div class="chinfo"><a class="chname" href="https://www.youtube.com/channel/${esc(ch.id)}" target="_blank" rel="noopener">${esc(ch.title)}</a>
+        ${unseen ? ` <span class="pill">${unseen} nouv.</span>` : ''}
+        <div class="muted small">${last ? 'Dernière : ' + esc(last.title) + ' · ' + ago(last.date) : '—'}</div></div>
+        <div class="ctrls">
+          <button class="icon ${ch.fav ? 'fav' : ''}" data-act="fav" data-id="${ch.id}" title="Favori">${ch.fav ? '★' : '☆'}</button>
+          <button class="icon" data-act="up" data-id="${ch.id}" title="Monter">↑</button>
+          <button class="icon" data-act="down" data-id="${ch.id}" title="Descendre">↓</button>
+          <select data-act="setcat" data-id="${ch.id}">${catOpts(ch.cat)}</select>
+          <button class="icon" data-act="delch" data-id="${ch.id}" title="Retirer">✕</button>
+        </div></div>`;
+    }
+    h += `</div>`;
+  });
+  return h;
+}
+
+function quotaText(){
+  if (useWorker()) return '<span style="color:#6ee7a0">Mode worker : pas de quota YouTube ✔</span> <span class="muted">(le plan gratuit Cloudflare permet 100 000 vérifications par jour)</span>';
+  const used = quotaUsed(), h = hoursLeft(S.intervalSec);
+  const pct = Math.round(used / QUOTA_MAX * 100);
+  let t = `Quota utilisé aujourd’hui : <b>${used} / ${QUOTA_MAX}</b> (${pct} %).`;
+  if (S.channels.length){
+    t += h === Infinity || h >= 24
+      ? ` <span style="color:#6ee7a0">Avec ${S.channels.length} chaîne(s) toutes les ${fmtInterval(S.intervalSec)}, ça tient toute la journée ✔</span>`
+      : ` <span style="color:var(--gold)">⚠ Avec ${S.channels.length} chaîne(s) toutes les ${fmtInterval(S.intervalSec)}, le quota tient environ ${h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h.toFixed(1) + ' h'} de site ouvert.</span>`;
+  }
+  return t + ' <span class="muted">Si le quota est presque vide, le site ralentit tout seul jusqu’au lendemain.</span>';
+}
+
+function renderSettings(){
+  const notifSupported = 'Notification' in window;
+  return `<section class="card"><h2>Source des vidéos : Cloudflare Worker</h2>
+    <p class="muted small">Recommandé : gratuit, sans clé Google et sans quota YouTube.</p>
+    <div class="row"><input id="workerInput" value="${esc(S.workerUrl)}" placeholder="https://mon-fil.tonpseudo.workers.dev" autocomplete="off" autocapitalize="off">
+    <button class="primary" data-act="saveWorker">Enregistrer</button></div>
+    <details ${ready() ? '' : 'open'}><summary>Comment créer ton worker (gratuit, 5 min)</summary><ol>
+      <li>Crée un compte gratuit sur <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
+      <li>Menu « Workers et Pages » → « Créer » → « Commencer avec Hello World ».</li>
+      <li>Donne-lui un nom (ex : mon-fil) → « Déployer ».</li>
+      <li>Clique sur « Modifier le code », efface tout, colle le code du fichier <b>worker.js</b> → « Déployer ».</li>
+      <li>Copie l’adresse du worker (genre https://mon-fil.tonpseudo.workers.dev) et colle-la ici.</li>
+    </ol></details></section>
+  <details class="card"><summary>Autre option : clé API Google (avec quota)</summary><div style="margin-top:12px">
+    <p class="muted small">Utilisée seulement si aucun worker n’est enregistré.</p>
+    <div class="row"><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
+    <button data-act="saveKey">Enregistrer</button></div>
+    <p class="muted small">La clé reste uniquement dans ton navigateur.</p>
+    <details ${S.apiKey ? '' : 'open'}><summary>Comment obtenir ta clé (gratuit, 5 min)</summary><ol>
+      <li>Va sur <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> et connecte-toi avec ton compte Google.</li>
+      <li>Crée un nouveau projet (par exemple « Mon Fil »).</li>
+      <li>Menu « API et services » → « Bibliothèque » → cherche <b>YouTube Data API v3</b> → « Activer ».</li>
+      <li>« API et services » → « Identifiants » → « Créer des identifiants » → « Clé API ».</li>
+      <li>Copie la clé et colle-la ici.</li>
+      <li>Conseillé : ouvre la clé → « Restrictions relatives aux applications » → « Sites Web », et ajoute l’adresse de ton site (ex : https://tonpseudo.github.io/*). Puis limite-la à « YouTube Data API v3 ».</li>
+    </ol></details></div></details>
+  <section class="card"><h2>Notifications</h2>
+    ${notifSupported ? `<label class="switch"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Me prévenir quand une vidéo sort</label>` : '<p class="muted">Ton navigateur ne gère pas les notifications.</p>'}
+    <div class="row"><span>Vérifier toutes les</span><select data-act="interval">
+      ${[5, 15, 30, 60, 300, 900, 1800, 3600].map(t => `<option value="${t}" ${S.intervalSec === t ? 'selected' : ''}>${fmtInterval(t)}</option>`).join('')}
+    </select></div>
+    <p class="small" id="quotaInfo">${quotaText()}</p>
+    <p class="muted small">Les notifications arrivent tant que le site est ouvert (même dans un autre onglet). Sur iPhone, c’est limité par Safari.</p></section>
+  <section class="card"><h2>Sauvegarde</h2>
+    <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
+    <p class="muted small">Pour retrouver tes chaînes et catégories sur un autre appareil (la clé API n’est pas incluse).</p>
+    <button class="danger" data-act="reset">Tout effacer</button></section>`;
+}
+
+/* ---------- Actions ---------- */
+function moveCh(id, dir){
+  const a = S.channels, i = a.findIndex(c => c.id === id); if (i < 0) return;
+  let j = i + dir;
+  while (j >= 0 && j < a.length && (a[j].cat || '') !== (a[i].cat || '')) j += dir;
+  if (j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]]; save(); render();
+}
+function moveCat(id, dir){
+  const a = S.categories, i = a.findIndex(c => c.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]]; save(); render();
+}
+
+document.addEventListener('click', async e => {
+  const vid = e.target.closest('[data-vid]');
+  if (vid){ S.seen[vid.dataset.vid] = 1; save(); setTimeout(render, 400); return; }
+  const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
+  const id = el.dataset.id;
+  switch (el.dataset.act){
+    case 'tab': tab = id; render(); scrollTo(0, 0); break;
+    case 'filter': filter = id; render(); break;
+    case 'onlyNew': S.onlyNew = el.dataset.v === '1'; save(); render(); break;
+    case 'seenAll':
+      S.channels.filter(chVisible).forEach(c => (S.videos[c.id] || []).forEach(v => S.seen[v.id] = 1));
+      save(); render(); break;
+    case 'refresh': refreshAll(true); break;
+    case 'fav': { const c = S.channels.find(c => c.id === id); c.fav = !c.fav; save(); render(); break; }
+    case 'up': moveCh(id, -1); break;
+    case 'down': moveCh(id, 1); break;
+    case 'delch': {
+      const c = S.channels.find(c => c.id === id);
+      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; save(); render(); }
+      break; }
+    case 'catUp': moveCat(id, -1); break;
+    case 'catDown': moveCat(id, 1); break;
+    case 'catRename': {
+      const c = S.categories.find(c => c.id === id);
+      const n = prompt('Nouveau nom :', c.name);
+      if (n && n.trim()){ c.name = n.trim(); save(); render(); }
+      break; }
+    case 'catDel': {
+      const c = S.categories.find(c => c.id === id);
+      if (confirm('Supprimer la catégorie « ' + c.name + ' » ? Ses chaînes iront dans « Sans catégorie ».')){
+        S.categories = S.categories.filter(x => x.id !== id);
+        S.channels.forEach(ch => { if (ch.cat === id) ch.cat = ''; });
+        if (filter === id) filter = 'all';
+        save(); render();
+      }
+      break; }
+    case 'saveWorker': {
+      let u = $('#workerInput').value.trim().replace(/\/+$/, '');
+      if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
+      const old = S.workerUrl; S.workerUrl = u;
+      if (!u){ save(); toast('Worker retiré'); render(); break; }
+      try {
+        await wk({ping:1});
+        save(); toast('Worker connecté ✔');
+        tab = S.channels.length ? 'feed' : 'channels'; render(); refreshAll();
+      } catch(err){ S.workerUrl = old; toast(err.message); }
+      break; }
+    case 'saveKey': {
+      const k = $('#keyInput').value.trim();
+      S.apiKey = k; save();
+      if (!k){ toast('Clé effacée'); render(); break; }
+      try { await api('channels', {part:'id', forHandle:'@YouTube'}); toast('Clé valide ✔'); tab = S.channels.length ? 'feed' : 'channels'; render(); refreshAll(); }
+      catch(err){ toast('Clé refusée : ' + err.message); }
+      break; }
+    case 'export': {
+      const {apiKey, ...data} = S;
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'mon-fil-sauvegarde.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      break; }
+    case 'import': $('#importFile').click(); break;
+    case 'reset':
+      if (confirm('Tout effacer (chaînes, catégories, clé) ?')){ S = defaults(); save(); tab = 'settings'; render(); }
+      break;
+  }
+});
+
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset.act === 'setcat'){ const c = S.channels.find(c => c.id === el.dataset.id); c.cat = el.value; save(); render(); }
+  else if (el.dataset.act === 'interval'){ S.intervalSec = +el.value; save(); $('#quotaInfo').innerHTML = quotaText(); }
+  else if (el.dataset.act === 'notif'){
+    if (el.checked){
+      const p = await Notification.requestPermission();
+      if (p !== 'granted'){ el.checked = false; toast('Notifications refusées par le navigateur'); return; }
+      S.notif = true; toast('Notifications activées 🔔');
+    } else S.notif = false;
+    save();
+  }
+  else if (el.id === 'importFile' && el.files[0]){
+    try {
+      const d = JSON.parse(await el.files[0].text());
+      if (!Array.isArray(d.channels)) throw 0;
+      S = Object.assign(defaults(), d, {apiKey:S.apiKey}); save(); tab = 'channels'; render(); toast('Liste importée !');
+    } catch(err){ toast('Fichier invalide'); }
+    el.value = '';
+  }
+});
+
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (e.target.id === 'addForm'){
+    const v = $('#chInput').value.trim(); if (!v) return;
+    const btn = $('#addBtn'); btn.disabled = true; btn.textContent = '…';
+    try { await addChannel(v, $('#chCat').value); }
+    catch(err){ toast(err.message); btn.disabled = false; btn.textContent = 'Ajouter'; }
+  } else if (e.target.id === 'catForm'){
+    const n = $('#catInput').value.trim(); if (!n) return;
+    S.categories.push({id:uid(), name:n}); save(); render();
+  }
+});
+
+/* ---------- Démarrage ---------- */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
+}
+setInterval(() => { if (Date.now() - S.lastCheck >= S.intervalSec * 1000 - 500) refreshAll(); }, 5000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - S.lastCheck >= 5 * 60000) refreshAll();
+});
+render();
+refreshAll();
+</script>
+</body>
+</html>
