@@ -10,6 +10,11 @@
 <meta name="apple-mobile-web-app-title" content="Mon Fil">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#15132b">
+<script>
+  (function(){ var t = 'auto'; try { t = JSON.parse(localStorage.getItem('monfil_v1')).theme || 'auto'; } catch(e){}
+    if (t === 'auto') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t; })();
+</script>
 <title>Mon Fil YouTube</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
@@ -20,11 +25,23 @@
   --bg:var(--nuit); --card:var(--ardoise); --card2:var(--brume); --text:var(--craie); --muted:var(--lavande); --accent:var(--signal); --gold:var(--ambre); --line:var(--ligne);
   --display:"Bricolage Grotesque",system-ui,sans-serif; --ui:"Figtree",system-ui,-apple-system,sans-serif;
   --ease:cubic-bezier(.2,.8,.2,1);
+  --head:rgba(21,19,43,.82); --glow:#2a1f55; --encre:#1b1838; color-scheme:dark;
 }
+:root[data-theme="light"]{
+  --nuit:#f4f2fb; --ardoise:#ffffff; --brume:#ebe8f7; --ligne:#d9d4ef;
+  --craie:#1b1838; --lavande:#6b6690; --signal:#e5483c; --signal2:#f07443; --ambre:#d4950f; --menthe:#1d9a69;
+  --head:rgba(244,242,251,.85); --glow:#e3dcff; color-scheme:light;
+}
+:root[data-theme="light"] .video{box-shadow:0 1px 0 rgba(27,24,56,.04),0 8px 24px -16px rgba(27,24,56,.25)}
+:root[data-theme="light"] .card,:root[data-theme="light"] .chrow{box-shadow:0 8px 24px -18px rgba(27,24,56,.3)}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+#themeBtn{width:40px;height:40px;border-radius:50%;background:var(--card2);display:grid;place-items:center;font-size:18px;overflow:hidden}
+#themeBtn span{display:inline-block;transition:transform .5s var(--ease)}
+#themeBtn:active span{transform:rotate(-90deg) scale(.8)}
 *{box-sizing:border-box}
 html{background:var(--nuit)}
 body{margin:0;font-family:var(--ui);font-size:15px;color:var(--text);-webkit-tap-highlight-color:transparent;min-height:100vh;
-  background:radial-gradient(1200px 500px at 80% -200px,#2a1f55 0%,transparent 60%),var(--nuit)}
+  background:radial-gradient(1200px 500px at 80% -200px,var(--glow) 0%,transparent 60%),var(--nuit)}
 a{color:inherit}
 :focus-visible{outline:2px solid var(--ambre);outline-offset:2px;border-radius:8px}
 h1,h2{font-family:var(--display);letter-spacing:-.01em}
@@ -38,7 +55,7 @@ body.loading #progress:after{opacity:1;animation:sweep 1.1s var(--ease) infinite
 @keyframes sweep{to{left:100%}}
 
 /* --- en-tête --- */
-header{position:sticky;top:0;z-index:10;padding-top:env(safe-area-inset-top);background:rgba(21,19,43,.82);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);border-bottom:1px solid rgba(58,53,102,.6)}
+header{position:sticky;top:0;z-index:10;padding-top:env(safe-area-inset-top);background:var(--head);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);border-bottom:1px solid rgba(58,53,102,.6)}
 .top{display:flex;align-items:center;gap:12px;padding:12px 16px 6px;max-width:980px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:10px;flex:1}
 .mark{width:38px;height:30px;flex:none;position:relative}
@@ -107,7 +124,7 @@ main{max-width:980px;margin:0 auto;padding:16px 14px 80px;animation:fadeIn .25s 
 .by span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .when{font-size:12.5px;color:var(--muted)}
 .addbtn{position:absolute;right:8px;bottom:8px;width:36px;height:36px;padding:0;border-radius:50%;font-size:19px;line-height:36px;text-align:center;background:var(--brume)}
-.addbtn.on{background:var(--ambre);color:var(--nuit)}
+.addbtn.on{background:var(--ambre);color:var(--encre)}
 .addbtn.pop{animation:pop .45s var(--ease)}
 @keyframes pop{40%{transform:scale(1.3) rotate(-12deg)}}
 /* l'arrivée des vidéos : elles "se captent" */
@@ -117,7 +134,7 @@ main{max-width:980px;margin:0 auto;padding:16px 14px 80px;animation:fadeIn .25s 
   45%{opacity:1;filter:blur(1px) saturate(.4)}
   60%{filter:blur(0) saturate(1.4) brightness(1.25)}
   100%{transform:none;filter:none}}
-.skel .thumb,.skel .sk{background:linear-gradient(100deg,var(--brume) 30%,#3a3566 50%,var(--brume) 70%);background-size:300% 100%;animation:shimmer 1.3s linear infinite}
+.skel .thumb,.skel .sk{background:linear-gradient(100deg,var(--brume) 30%,var(--ligne) 50%,var(--brume) 70%);background-size:300% 100%;animation:shimmer 1.3s linear infinite}
 .skel .sk{height:12px;border-radius:6px}
 @keyframes shimmer{to{background-position:-100% 0}}
 
@@ -180,6 +197,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
         <path class="wave w2" d="M29 0.8a9 9 0 0 1 7.6 7.6"/></svg></div>
       <div><h1>Mon Fil</h1><div class="tag" id="tagline"></div></div>
     </div>
+    <button id="themeBtn" data-act="theme" title="Changer de thème" aria-label="Changer de thème"><span id="themeIcon">🌙</span></button>
     <button id="refBtn" data-act="refresh" title="Vérifier maintenant" aria-label="Vérifier maintenant"><span id="refIcon">⟳</span></button>
   </div>
   <nav class="tabs"><div id="tabs" style="display:contents"></div><span id="tabInd"></span></nav>
@@ -192,7 +210,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], push:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], push:false, theme:'auto', categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -483,6 +501,28 @@ function renderLater(){
     <div class="list">${S.later.map(v => videoCard(v, v.chTitle, 'later')).join('')}</div>`;
 }
 
+/* ---------- Thème jour / nuit ---------- */
+const sysLight = matchMedia('(prefers-color-scheme: light)');
+const effTheme = () => S.theme === 'auto' ? (sysLight.matches ? 'light' : 'dark') : S.theme;
+function paintTheme(){
+  const t = effTheme();
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]').content = t === 'light' ? '#f4f2fb' : '#15132b';
+  $('#themeIcon').textContent = t === 'light' ? '☀️' : '🌙';
+}
+function setTheme(next, from){
+  const go = () => { S.theme = next; save(); paintTheme(); if (tab === 'settings') render(); };
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || reduce || !from) return go();
+  const b = from.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(go).ready.then(() => {
+    document.documentElement.animate({clipPath:[`circle(0 at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`]},
+      {duration:600, easing:'cubic-bezier(.2,.8,.2,1)', pseudoElement:'::view-transition-new(root)'});
+  });
+}
+sysLight.addEventListener('change', () => { if (S.theme === 'auto') paintTheme(); });
+
 /* ---------- Affichage ---------- */
 function dayLabel(d){
   const t = new Date(d), now = new Date();
@@ -616,9 +656,9 @@ function renderSettings(){
     <button class="primary" data-act="saveWorker">Enregistrer</button></div>
     <details ${ready() ? '' : 'open'}><summary>Comment créer ton worker (gratuit, 5 min)</summary><ol>
       <li>Crée un compte gratuit sur <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
-      <li>Menu « Workers et Pages » → « Créer » → « Commencer avec Hello World ».</li>
-      <li>Donne-lui un nom (ex : mon-fil) → « Déployer ».</li>
-      <li>Clique sur « Modifier le code », efface tout, colle le code du fichier <b>worker.js</b> → « Déployer ».</li>
+      <li>Menu <b>Workers &amp; Pages</b> → <b>Create application</b> → <b>Create Worker</b> (ou « Start with Hello World »).</li>
+      <li>Nomme-le <b>mon-fil</b> → <b>Deploy</b>.</li>
+      <li>Clique sur <b>Edit code</b>, efface tout et colle le code de <a href="https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js" target="_blank" rel="noopener">worker.js</a> → <b>Deploy</b>.</li>
       <li>Copie l’adresse du worker (genre https://mon-fil.tonpseudo.workers.dev) et colle-la ici.</li>
     </ol></details></section>
   <details class="card"><summary>Autre option : clé API Google (avec quota)</summary><div style="margin-top:12px">
@@ -640,9 +680,9 @@ function renderSettings(){
       : `<button class="primary" data-act="pushOn">🔔 Activer les notifications</button>`}
     ${isIOS && !standalone ? `<p class="small" style="color:var(--gold)">📱 Sur iPhone : appuie sur Partager → « Sur l’écran d’accueil », puis ouvre Mon Fil depuis l’icône avant d’activer.</p>` : ''}
     <details><summary>À régler une fois dans Cloudflare</summary><ol>
-      <li>Ouvre ton worker → « Paramètres » → « Liaisons » → « Ajouter » → « Espace de noms KV ».</li>
-      <li>Nom de la variable : <b>MONFIL</b>. Crée un nouvel espace (ex : monfil) → « Déployer ».</li>
-      <li>Toujours dans « Paramètres » → « Déclencheurs » → « Déclencheurs Cron » → ajoute <b>* * * * *</b> (toutes les minutes).</li>
+      <li>Menu <b>Storage &amp; Databases</b> → <b>KV</b> → <b>Create</b> : nomme-le <b>monfil</b>.</li>
+      <li>Ouvre ton worker → <b>Settings</b> → <b>Bindings</b> → <b>Add</b> → <b>KV namespace</b>. Variable name : <b>MONFIL</b>, choisis « monfil » → <b>Deploy</b>.</li>
+      <li>Toujours dans <b>Settings</b> → <b>Triggers</b> → <b>Cron Triggers</b> → <b>Add</b> → écris <b>* * * * *</b> (toutes les minutes) → <b>Deploy</b>. Ça peut mettre jusqu’à 15 min à démarrer.</li>
       <li>Reviens ici et appuie sur « Activer les notifications ».</li>
     </ol></details>
     <h2 style="margin-top:18px">Rafraîchissement du site</h2>
@@ -651,6 +691,10 @@ function renderSettings(){
     </select></div>
     <p class="small" id="quotaInfo">${quotaText()}</p>
     ${!S.push && notifSupported ? `<label class="switch" style="margin-top:10px"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Notifs simples tant que le site est ouvert</label>` : ''}</section>
+  <section class="card"><h2>Apparence</h2>
+    <div class="row"><span>Thème</span><select data-act="themeSel">
+      ${[['auto', 'Automatique (comme ton appareil)'], ['light', '☀️ Jour'], ['dark', '🌙 Nuit']].map(([v, l]) => `<option value="${v}" ${S.theme === v ? 'selected' : ''}>${l}</option>`).join('')}
+    </select></div></section>
   <section class="card"><h2>Sauvegarde</h2>
     <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
     <p class="muted small">Pour retrouver tes chaînes, catégories et ta liste « À voir » sur un autre appareil (la clé API n’est pas incluse).</p>
@@ -701,6 +745,7 @@ document.addEventListener('click', async e => {
       S.channels.filter(chVisible).forEach(c => (S.videos[c.id] || []).forEach(v => S.seen[v.id] = 1));
       save(); render(); break;
     case 'refresh': refreshAll(true); break;
+    case 'theme': setTheme(effTheme() === 'light' ? 'dark' : 'light', el); break;
     case 'fav': { const c = S.channels.find(c => c.id === id); c.fav = !c.fav; save(); render(); break; }
     case 'up': moveCh(id, -1); break;
     case 'down': moveCh(id, 1); break;
@@ -758,6 +803,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.act === 'setcat'){ const c = S.channels.find(c => c.id === el.dataset.id); c.cat = el.value; save(); render(); }
+  else if (el.dataset.act === 'themeSel'){ setTheme(el.value, el); }
   else if (el.dataset.act === 'interval'){ S.intervalSec = +el.value; save(); $('#quotaInfo').innerHTML = quotaText(); }
   else if (el.dataset.act === 'notif'){
     if (el.checked){
@@ -771,7 +817,7 @@ document.addEventListener('change', async e => {
     try {
       const d = JSON.parse(await el.files[0].text());
       if (!Array.isArray(d.channels)) throw 0;
-      S = Object.assign(defaults(), d, {apiKey:S.apiKey, push:S.push}); save(); tab = 'channels'; render(); syncPush(); toast('Liste importée !');
+      S = Object.assign(defaults(), d, {apiKey:S.apiKey, push:S.push, theme:S.theme}); save(); tab = 'channels'; render(); syncPush(); toast('Liste importée !');
     } catch(err){ toast('Fichier invalide'); }
     el.value = '';
   }
@@ -800,6 +846,7 @@ document.addEventListener('visibilitychange', () => {
 });
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(); } }).catch(() => {});
+paintTheme();
 render();
 refreshAll();
 </script>
