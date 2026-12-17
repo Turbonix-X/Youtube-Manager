@@ -2,7 +2,13 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mon Fil">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0f0f10">
 <title>Mon Fil YouTube</title>
 <style>
@@ -10,7 +16,7 @@
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);-webkit-tap-highlight-color:transparent}
 a{color:inherit}
-header{position:sticky;top:0;z-index:10;background:rgba(15,15,16,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:10;padding-top:env(safe-area-inset-top);background:rgba(15,15,16,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .top{display:flex;align-items:center;gap:10px;padding:12px 16px;max-width:860px;margin:0 auto}
 .logo{width:32px;height:23px;background:var(--accent);border-radius:7px;display:grid;place-items:center;flex:none}
 .logo:after{content:"";border-left:9px solid #fff;border-top:6px solid transparent;border-bottom:6px solid transparent;margin-left:3px}
@@ -26,7 +32,7 @@ button.icon.fav{color:var(--gold)}
 input,select{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;min-width:0}
 input:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px}
 .tabs{display:flex;max-width:860px;margin:0 auto}
-.tab{flex:1;background:none;border-radius:0;border-bottom:3px solid transparent;color:var(--muted);padding:11px 4px;font-weight:600}
+.tab{flex:1;background:none;border-radius:0;border-bottom:3px solid transparent;color:var(--muted);padding:11px 2px;font-weight:600;font-size:14px;white-space:nowrap}
 .tab.active{color:var(--text);border-color:var(--accent)}
 .count{background:var(--accent);color:#fff;border-radius:999px;padding:1px 7px;font-size:12px;margin-left:4px}
 main{max-width:860px;margin:0 auto;padding:14px 14px 60px}
@@ -39,7 +45,10 @@ main{max-width:860px;margin:0 auto;padding:14px 14px 60px}
 .seg button{background:none;padding:6px 12px;font-size:14px;color:var(--muted)}
 .seg button.on{background:var(--bg);color:var(--text)}
 .list{display:flex;flex-direction:column;gap:10px}
-.video{display:flex;gap:12px;text-decoration:none;background:var(--card);border-radius:12px;padding:8px;border:1px solid transparent}
+.video{display:flex;align-items:flex-start;gap:4px;background:var(--card);border-radius:12px;padding:8px;border:1px solid transparent}
+.vlink{display:flex;gap:12px;flex:1;min-width:0;text-decoration:none}
+.addbtn{flex:none;background:var(--card2);border-radius:50%;width:34px;height:34px;padding:0;font-size:19px;line-height:34px;text-align:center}
+.addbtn.on{background:var(--gold);color:#111}
 .video.new{border-color:rgba(255,59,59,.45)}
 .video:hover{background:var(--card2)}
 .thumb{position:relative;width:168px;flex:none;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#000}
@@ -76,6 +85,13 @@ label.switch input{width:20px;height:20px}
 #toast.show{transform:translateX(-50%) translateY(0)}
 .spin{animation:spin 1s linear infinite;display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
+#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center}
+#sheet.open{display:flex}
+.sheet{background:var(--card);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:80vh;overflow-y:auto}
+.sheet .opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-bottom:8px;background:var(--card2)}
+.sheet .opt.on{outline:2px solid var(--gold)}
+.sheet h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin:16px 0 8px}
+.ok{color:#6ee7a0}
 @media (max-width:520px){.thumb{width:128px}.vt{font-size:14px}}
 </style>
 </head>
@@ -90,12 +106,13 @@ label.switch input{width:20px;height:20px}
 </header>
 <main id="main"></main>
 <div id="toast"></div>
+<div id="sheet"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', clientId:'', later:[], playlists:[], push:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -181,6 +198,7 @@ async function addChannel(input, cat){
     ch = {id:c.id, title:c.title, thumb:c.thumb || '', uploads:'UU' + c.id.slice(2), cat:cat || '', fav:false, init:false};
   } else ch = await addChannelApi(input, cat);
   S.channels.push(ch);
+  syncPush();
   await fetchChannel(ch);
   save(); render();
   toast(ch.title + ' ajoutée !');
@@ -278,7 +296,7 @@ async function showNotif(title, body, icon, url){
   try { const n = new Notification(title, {body, icon}); n.onclick = () => { window.open(url, '_blank'); n.close(); }; } catch(e){}
 }
 function notify(list){
-  if (!S.notif || !('Notification' in window) || Notification.permission !== 'granted') return;
+  if (S.push || !S.notif || !('Notification' in window) || Notification.permission !== 'granted') return;
   const name = id => S.channels.find(c => c.id === id)?.title || '';
   if (list.length === 1){
     const v = list[0];
@@ -287,6 +305,194 @@ function notify(list){
     showNotif(list.length + ' nouvelles vidéos',
       list.slice(0, 3).map(v => name(v.ch) + ' : ' + v.title).join('\n'), '', location.href);
   }
+}
+
+/* ---------- Notifications push (même site fermé) ---------- */
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function unb64u(s){ s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+async function wkPost(action, body){
+  if (!S.workerUrl) throw new Error('Configure d’abord ton worker');
+  const u = new URL(S.workerUrl); u.searchParams.set(action, '1');
+  let r;
+  try { r = await fetch(u.toString(), {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)}); }
+  catch(e){ throw new Error('Worker injoignable'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || ('Erreur du worker ' + r.status));
+  return j;
+}
+const siteUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
+async function currentSub(){
+  if (!pushSupported) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+async function enablePush(){
+  if (!S.workerUrl) throw new Error('Configure d’abord ton worker (plus haut)');
+  if (!pushSupported) throw new Error(isIOS && !standalone
+    ? 'Sur iPhone : ajoute d’abord le site à l’écran d’accueil (bouton Partager → « Sur l’écran d’accueil »), puis ouvre-le depuis l’icône.'
+    : 'Ton navigateur ne gère pas les notifications push');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('Notifications refusées. Autorise-les dans les réglages du navigateur.');
+  const {key} = await wk({vapid:1});
+  const reg = await navigator.serviceWorker.ready;
+  const old = await reg.pushManager.getSubscription();
+  if (old) await old.unsubscribe();
+  const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:unb64u(key)});
+  await wkPost('subscribe', {subscription:sub.toJSON(), channels:S.channels.map(c => c.id), site:siteUrl()});
+  S.push = true; save();
+}
+async function disablePush(){
+  const sub = await currentSub().catch(() => null);
+  if (sub){ try { await wkPost('unsubscribe', {endpoint:sub.endpoint}); } catch(e){} await sub.unsubscribe(); }
+  S.push = false; save();
+}
+let syncTimer;
+function syncPush(){
+  if (!S.push || !S.workerUrl) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    try {
+      const sub = await currentSub();
+      if (!sub){ S.push = false; save(); return; }
+      await wkPost('sync', {endpoint:sub.endpoint, channels:S.channels.map(c => c.id)});
+    } catch(e){ toast('Notifs : ' + e.message); }
+  }, 800);
+}
+
+/* ---------- À voir + playlists YouTube (connexion Google) ---------- */
+const GKEY = 'monfil_gtok';
+let gTok = null, gExp = 0, gClient = null, gPending = null;
+try { const t = JSON.parse(localStorage.getItem(GKEY)); if (t && t.exp > Date.now()){ gTok = t.tok; gExp = t.exp; } } catch(e){}
+const gValid = () => gTok && Date.now() < gExp;
+function initGoogle(){
+  if (!S.clientId || gClient) return;
+  const start = () => {
+    try {
+      gClient = google.accounts.oauth2.initTokenClient({
+        client_id:S.clientId,
+        scope:'https://www.googleapis.com/auth/youtube',
+        callback: res => {
+          if (res.error){ gPending = null; toast('Connexion Google refusée'); return; }
+          gTok = res.access_token; gExp = Date.now() + (res.expires_in - 60) * 1000;
+          try { localStorage.setItem(GKEY, JSON.stringify({tok:gTok, exp:gExp})); } catch(e){}
+          const f = gPending; gPending = null; if (f) f();
+        },
+        error_callback: () => { gPending = null; toast('Connexion Google annulée'); },
+      });
+    } catch(e){ toast('Client ID Google invalide'); }
+  };
+  if (window.google?.accounts?.oauth2) return start();
+  const sc = document.createElement('script');
+  sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = start;
+  sc.onerror = () => toast('Impossible de charger la connexion Google');
+  document.head.appendChild(sc);
+}
+function withGoogle(fn){
+  if (gValid()) return fn();
+  if (!S.clientId){ toast('Ajoute ton Client ID Google dans Réglages'); return; }
+  if (!gClient){ initGoogle(); toast('Connexion Google en préparation, réessaie dans 2 secondes'); return; }
+  gPending = fn;
+  gClient.requestAccessToken();
+}
+function gLogout(){
+  if (gTok && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(gTok, () => {});
+  gTok = null; gExp = 0; localStorage.removeItem(GKEY); S.playlists = []; save();
+}
+async function gApi(method, path, params, body){
+  const u = new URL(API + path);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u.toString(), {method, headers:{Authorization:'Bearer ' + gTok, ...(body ? {'Content-Type':'application/json'} : {})}, body:body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401){ gTok = null; localStorage.removeItem(GKEY); throw new Error('Session Google expirée, réessaie'); }
+  if (!r.ok || j.error){
+    const reason = j.error?.errors?.[0]?.reason;
+    if (reason === 'quotaExceeded') throw new Error('Quota Google du jour épuisé (environ 200 ajouts par jour)');
+    if (reason === 'youtubeSignupRequired') throw new Error('Ce compte Google n’a pas de chaîne YouTube');
+    throw new Error(j.error?.message || ('Erreur ' + r.status));
+  }
+  return j;
+}
+async function loadPlaylists(){
+  let items = [], page = '';
+  do {
+    const j = await gApi('GET', 'playlists', {part:'snippet', mine:'true', maxResults:50, ...(page ? {pageToken:page} : {})});
+    items.push(...(j.items || []).map(i => ({id:i.id, title:i.snippet.title})));
+    page = j.nextPageToken || '';
+  } while (page && items.length < 200);
+  S.playlists = items; save();
+}
+function addToPlaylist(pl, vid){
+  const name = S.playlists.find(p => p.id === pl)?.title || 'la playlist';
+  withGoogle(async () => {
+    try {
+      await gApi('POST', 'playlistItems', {part:'snippet'}, {snippet:{playlistId:pl, resourceId:{kind:'youtube#video', videoId:vid}}});
+      toast('Ajoutée à « ' + name + ' » ✔'); closeSheet();
+    } catch(e){ toast(e.message); }
+  });
+}
+function newPlaylist(vid){
+  const name = prompt('Nom de la nouvelle playlist :');
+  if (!name || !name.trim()) return;
+  withGoogle(async () => {
+    try {
+      const j = await gApi('POST', 'playlists', {part:'snippet,status'}, {snippet:{title:name.trim()}, status:{privacyStatus:'private'}});
+      S.playlists.unshift({id:j.id, title:j.snippet.title}); save();
+      addToPlaylist(j.id, vid);
+    } catch(e){ toast(e.message); }
+  });
+}
+function findVideo(id){
+  for (const list of Object.values(S.videos)){ const v = list.find(x => x.id === id); if (v) return v; }
+  return S.later.find(x => x.id === id);
+}
+const inLater = id => S.later.some(x => x.id === id);
+function toggleLater(id){
+  if (inLater(id)){ S.later = S.later.filter(x => x.id !== id); toast('Retirée de « À voir »'); }
+  else {
+    const v = findVideo(id); if (!v) return;
+    const ch = S.channels.find(c => c.id === v.ch);
+    S.later.unshift({id:v.id, title:v.title, thumb:v.thumb, date:v.date, ch:v.ch, chTitle:ch?.title || v.chTitle || '', added:Date.now()});
+    toast('Ajoutée à « À voir » 🕒');
+  }
+  save(); render();
+}
+let sheetVid = null;
+function openSheet(vid){ sheetVid = vid; renderSheet(); $('#sheet').classList.add('open'); }
+function closeSheet(){ sheetVid = null; $('#sheet').classList.remove('open'); }
+function renderSheet(){
+  const v = findVideo(sheetVid); if (!v) return closeSheet();
+  let h = `<div class="sheet"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><strong style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(v.title)}</strong><button class="icon" data-act="sheetClose">✕</button></div>
+    <h3>Dans ton site</h3>
+    <button class="opt ${inLater(v.id) ? 'on' : ''}" data-act="later" data-id="${esc(v.id)}">🕒 À voir ${inLater(v.id) ? '<span class="ok">✓ ajoutée</span>' : ''}</button>
+    <h3>Playlists YouTube</h3>`;
+  if (!S.clientId) h += `<p class="muted small">Pour ajouter à tes playlists YouTube, configure la connexion Google dans Réglages.</p>`;
+  else {
+    if (!S.playlists.length) h += `<button class="opt" data-act="plRefresh">🔑 Se connecter à Google et charger mes playlists</button>`;
+    else {
+      h += S.playlists.map(p => `<button class="opt" data-act="addPl" data-id="${esc(p.id)}">📁 ${esc(p.title)}</button>`).join('');
+      h += `<button class="opt" data-act="plRefresh">↻ Actualiser la liste</button>`;
+    }
+    h += `<button class="opt" data-act="newPl">＋ Nouvelle playlist</button>
+      <p class="muted small">La playlist « À regarder plus tard » de YouTube ne peut pas être modifiée par les sites (règle de Google).</p>`;
+  }
+  $('#sheet').innerHTML = h + '</div>';
+}
+function videoCard(v, chTitle, mode){
+  const isNew = mode === 'feed' && !S.seen[v.id];
+  const btn = mode === 'later'
+    ? `<button class="addbtn" data-act="unlater" data-id="${esc(v.id)}" title="Retirer">✕</button>`
+    : `<button class="addbtn ${inLater(v.id) ? 'on' : ''}" data-act="save" data-id="${esc(v.id)}" title="Ajouter à…">${inLater(v.id) ? '🕒' : '＋'}</button>`;
+  return `<div class="video ${isNew ? 'new' : ''}"><a class="vlink" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
+    <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge">NOUVEAU</span>' : ''}</div>
+    <div class="info"><div class="vt">${esc(v.title)}</div>
+    <div class="muted small">${esc(chTitle)} · ${ago(v.date)}</div></div></a>${btn}</div>`;
+}
+function renderLater(){
+  if (!S.later.length) return empty('🕒', 'Rien à voir pour l’instant', 'Appuie sur ＋ à côté d’une vidéo pour la garder ici.');
+  return `<div class="bar"><span class="muted">${S.later.length} vidéo(s)</span><button data-act="clearLater">Tout vider</button></div>
+    <div class="list">${S.later.map(v => videoCard(v, v.chTitle, 'later')).join('')}</div>`;
 }
 
 /* ---------- Affichage ---------- */
@@ -300,9 +506,10 @@ const empty = (icon, title, text, goTab, btn) => `<div class="empty"><div class=
 function render(){
   const n = unseenCount();
   document.title = (n ? `(${n}) ` : '') + 'Mon Fil YouTube';
-  $('#tabs').innerHTML = [['feed', 'Nouveautés' + (n ? `<span class="count">${n}</span>` : '')], ['channels', 'Mes chaînes'], ['settings', 'Réglages']]
+  $('#tabs').innerHTML = [['feed', 'Nouveautés' + (n ? `<span class="count">${n}</span>` : '')], ['later', 'À voir' + (S.later.length ? `<span class="count" style="background:var(--card2)">${S.later.length}</span>` : '')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
     .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
-  $('#main').innerHTML = tab === 'feed' ? renderFeed() : tab === 'channels' ? renderChannels() : renderSettings();
+  $('#main').innerHTML = tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
+  if (sheetVid) renderSheet();
 }
 
 function renderFeed(){
@@ -322,13 +529,7 @@ function renderFeed(){
   if (!ready()) h += empty('⚙️', 'Commence par configurer ton worker', 'C’est gratuit et ça prend 5 minutes.', 'settings', 'Aller aux réglages');
   else if (!S.channels.length) h += empty('📺', 'Aucune chaîne suivie', 'Ajoute les chaînes dont tu veux voir les vidéos.', 'channels', 'Ajouter des chaînes');
   else if (!vids.length) h += S.onlyNew ? empty('✅', 'Tu es à jour !', 'Aucune nouvelle vidéo pour l’instant.') : empty('🤷', 'Aucune vidéo', 'Rien dans ce filtre.');
-  else h += `<div class="list">${vids.map(v => {
-    const isNew = !S.seen[v.id];
-    return `<a class="video ${isNew ? 'new' : ''}" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">
-      <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge">NOUVEAU</span>' : ''}</div>
-      <div class="info"><div class="vt">${esc(v.title)}</div>
-      <div class="muted small">${esc(byId[v.ch]?.title)} · ${ago(v.date)}</div></div></a>`;
-  }).join('')}</div>`;
+  else h += `<div class="list">${vids.map(v => videoCard(v, byId[v.ch]?.title, 'feed')).join('')}</div>`;
   h += `<p class="muted small center">Dernière vérification : ${S.lastCheck ? ago(S.lastCheck) : 'jamais'}</p>`;
   return h;
 }
@@ -385,7 +586,7 @@ function quotaText(){
 }
 
 function renderSettings(){
-  const notifSupported = 'Notification' in window;
+  const notifSupported = 'Notification' in window && !isIOS;
   return `<section class="card"><h2>Source des vidéos : Cloudflare Worker</h2>
     <p class="muted small">Recommandé : gratuit, sans clé Google et sans quota YouTube.</p>
     <div class="row"><input id="workerInput" value="${esc(S.workerUrl)}" placeholder="https://mon-fil.tonpseudo.workers.dev" autocomplete="off" autocapitalize="off">
@@ -410,16 +611,43 @@ function renderSettings(){
       <li>Copie la clé et colle-la ici.</li>
       <li>Conseillé : ouvre la clé → « Restrictions relatives aux applications » → « Sites Web », et ajoute l’adresse de ton site (ex : https://tonpseudo.github.io/*). Puis limite-la à « YouTube Data API v3 ».</li>
     </ol></details></div></details>
-  <section class="card"><h2>Notifications</h2>
-    ${notifSupported ? `<label class="switch"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Me prévenir quand une vidéo sort</label>` : '<p class="muted">Ton navigateur ne gère pas les notifications.</p>'}
+  <section class="card"><h2>Notifications (même site fermé)</h2>
+    ${S.push
+      ? `<p class="ok">🔔 Activées sur cet appareil</p><div class="row"><button data-act="pushTest">Envoyer un test</button><button data-act="pushOff">Désactiver</button></div>`
+      : `<button class="primary" data-act="pushOn">🔔 Activer les notifications</button>`}
+    ${isIOS && !standalone ? `<p class="small" style="color:var(--gold)">📱 Sur iPhone : appuie sur Partager → « Sur l’écran d’accueil », puis ouvre Mon Fil depuis l’icône avant d’activer.</p>` : ''}
+    <details><summary>À régler une fois dans Cloudflare</summary><ol>
+      <li>Ouvre ton worker → « Paramètres » → « Liaisons » → « Ajouter » → « Espace de noms KV ».</li>
+      <li>Nom de la variable : <b>MONFIL</b>. Crée un nouvel espace (ex : monfil) → « Déployer ».</li>
+      <li>Toujours dans « Paramètres » → « Déclencheurs » → « Déclencheurs Cron » → ajoute <b>* * * * *</b> (toutes les minutes).</li>
+      <li>Reviens ici et appuie sur « Activer les notifications ».</li>
+    </ol></details>
+    <h2 style="margin-top:18px">Rafraîchissement du site</h2>
     <div class="row"><span>Vérifier toutes les</span><select data-act="interval">
       ${[5, 15, 30, 60, 300, 900, 1800, 3600].map(t => `<option value="${t}" ${S.intervalSec === t ? 'selected' : ''}>${fmtInterval(t)}</option>`).join('')}
     </select></div>
     <p class="small" id="quotaInfo">${quotaText()}</p>
-    <p class="muted small">Les notifications arrivent tant que le site est ouvert (même dans un autre onglet). Sur iPhone, c’est limité par Safari.</p></section>
+    ${!S.push && notifSupported ? `<label class="switch" style="margin-top:10px"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Notifs simples tant que le site est ouvert</label>` : ''}</section>
+  <section class="card"><h2>Playlists YouTube (connexion Google)</h2>
+    <p class="muted small">Pour ajouter des vidéos à tes playlists YouTube avec le bouton ＋. Environ 200 ajouts possibles par jour.</p>
+    <div class="row"><input id="clientInput" value="${esc(S.clientId)}" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" autocapitalize="off">
+    <button data-act="saveClient">Enregistrer</button></div>
+    ${S.clientId ? `<div class="row" style="margin-top:10px">${gValid() || S.playlists.length
+        ? `<span class="ok">✓ ${S.playlists.length} playlist(s)</span><button data-act="plRefresh">↻ Actualiser</button><button data-act="gLogout">Se déconnecter</button>`
+        : `<button class="primary" data-act="plRefresh">Se connecter à Google</button>`}</div>` : ''}
+    <details ${S.clientId ? '' : ''}><summary>Comment obtenir ton Client ID (10 min, une seule fois)</summary><ol>
+      <li>Sur <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>, crée un projet (ou reprends celui d’avant).</li>
+      <li>« API et services » → « Bibliothèque » → <b>YouTube Data API v3</b> → « Activer ».</li>
+      <li>« API et services » → « Écran de consentement OAuth » (ou « Google Auth Platform ») → type <b>Externe</b>. Remplis le nom (Mon Fil) et ton e-mail.</li>
+      <li>Dans « Audience » / « Utilisateurs test », ajoute <b>ton adresse Gmail</b>.</li>
+      <li>« Identifiants » (ou « Clients ») → « Créer » → « ID client OAuth » → type <b>Application Web</b>.</li>
+      <li>Dans « Origines JavaScript autorisées », ajoute : <b>${esc(location.origin.startsWith('http') ? location.origin : 'https://turbonix-x.github.io')}</b> → « Créer ».</li>
+      <li>Copie l’<b>ID client</b> (finit par .apps.googleusercontent.com) et colle-le ici.</li>
+      <li>À la connexion, Google dira « application non validée » : c’est normal, c’est la tienne. Clique sur « Continuer ».</li>
+    </ol></details></section>
   <section class="card"><h2>Sauvegarde</h2>
     <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
-    <p class="muted small">Pour retrouver tes chaînes et catégories sur un autre appareil (la clé API n’est pas incluse).</p>
+    <p class="muted small">Pour retrouver tes chaînes, catégories et ta liste « À voir » sur un autre appareil (la clé API n’est pas incluse).</p>
     <button class="danger" data-act="reset">Tout effacer</button></section>`;
 }
 
@@ -439,11 +667,44 @@ function moveCat(id, dir){
 
 document.addEventListener('click', async e => {
   const vid = e.target.closest('[data-vid]');
+  if (e.target === $('#sheet')){ closeSheet(); return; }
   if (vid){ S.seen[vid.dataset.vid] = 1; save(); setTimeout(render, 400); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const id = el.dataset.id;
   switch (el.dataset.act){
     case 'tab': tab = id; render(); scrollTo(0, 0); break;
+    case 'save': openSheet(id); break;
+    case 'sheetClose': closeSheet(); break;
+    case 'later': toggleLater(id); break;
+    case 'unlater': S.later = S.later.filter(x => x.id !== id); save(); render(); break;
+    case 'clearLater': if (confirm('Vider la liste « À voir » ?')){ S.later = []; save(); render(); } break;
+    case 'addPl': addToPlaylist(id, sheetVid); break;
+    case 'newPl': newPlaylist(sheetVid); break;
+    case 'plRefresh':
+      withGoogle(async () => {
+        try { await loadPlaylists(); toast(S.playlists.length + ' playlist(s) chargée(s)'); render(); }
+        catch(e){ toast(e.message); }
+      });
+      break;
+    case 'gLogout': gLogout(); render(); toast('Déconnecté de Google'); break;
+    case 'saveClient': {
+      const c = $('#clientInput').value.trim();
+      if (c && !/\.apps\.googleusercontent\.com$/.test(c)){ toast('Ça doit finir par .apps.googleusercontent.com'); break; }
+      if (c !== S.clientId){ gClient = null; gLogout(); }
+      S.clientId = c; save(); render(); initGoogle();
+      toast(c ? 'Client ID enregistré ✔' : 'Client ID retiré');
+      break; }
+    case 'pushOn':
+      el.disabled = true; el.textContent = '…';
+      try { await enablePush(); toast('Notifications activées 🔔'); }
+      catch(err){ toast(err.message); }
+      render(); break;
+    case 'pushOff': await disablePush(); toast('Notifications désactivées'); render(); break;
+    case 'pushTest':
+      try { const sub = await currentSub(); if (!sub) throw new Error('Abonnement perdu : réactive les notifications');
+        await wkPost('test', {endpoint:sub.endpoint}); toast('Test envoyé, regarde tes notifs !'); }
+      catch(err){ toast(err.message); }
+      break;
     case 'filter': filter = id; render(); break;
     case 'onlyNew': S.onlyNew = el.dataset.v === '1'; save(); render(); break;
     case 'seenAll':
@@ -455,7 +716,7 @@ document.addEventListener('click', async e => {
     case 'down': moveCh(id, 1); break;
     case 'delch': {
       const c = S.channels.find(c => c.id === id);
-      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; save(); render(); }
+      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; save(); render(); syncPush(); }
       break; }
     case 'catUp': moveCat(id, -1); break;
     case 'catDown': moveCat(id, 1); break;
@@ -499,7 +760,7 @@ document.addEventListener('click', async e => {
       break; }
     case 'import': $('#importFile').click(); break;
     case 'reset':
-      if (confirm('Tout effacer (chaînes, catégories, clé) ?')){ S = defaults(); save(); tab = 'settings'; render(); }
+      if (confirm('Tout effacer (chaînes, catégories, clé) ?')){ await disablePush().catch(() => {}); gLogout(); S = defaults(); save(); tab = 'settings'; render(); }
       break;
   }
 });
@@ -520,7 +781,7 @@ document.addEventListener('change', async e => {
     try {
       const d = JSON.parse(await el.files[0].text());
       if (!Array.isArray(d.channels)) throw 0;
-      S = Object.assign(defaults(), d, {apiKey:S.apiKey}); save(); tab = 'channels'; render(); toast('Liste importée !');
+      S = Object.assign(defaults(), d, {apiKey:S.apiKey, push:S.push}); save(); tab = 'channels'; render(); syncPush(); toast('Liste importée !');
     } catch(err){ toast('Fichier invalide'); }
     el.value = '';
   }
@@ -547,6 +808,9 @@ setInterval(() => { if (Date.now() - S.lastCheck >= S.intervalSec * 1000 - 500) 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && Date.now() - S.lastCheck >= 5 * 60000) refreshAll();
 });
+// si l'abonnement push a disparu (navigateur réinitialisé), on le signale
+if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(); } }).catch(() => {});
+initGoogle();
 render();
 refreshAll();
 </script>
