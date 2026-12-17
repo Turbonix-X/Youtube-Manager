@@ -362,7 +362,7 @@ async function refreshAll(manual){
     if (manual || !refreshAll.warned){ toast('Quota du jour presque épuisé : pause jusqu’à demain'); refreshAll.warned = true; }
     return;
   }
-  busy = true; $('#refIcon').classList.add('spin'); document.body.classList.add('loading'); if (tab === 'feed') render();
+  busy = true; $('#refIcon').classList.add('spin'); document.body.classList.add('loading'); if (tab === 'feed') render(true);
   const fresh = []; let errs = 0, lastErr = '';
   if (useWorker()){
     const groups = [];
@@ -385,7 +385,7 @@ async function refreshAll(manual){
   const keep = new Set(Object.values(S.videos).flat().map(v => v.id));
   for (const id in S.seen) if (!keep.has(id)) delete S.seen[id];
   S.lastCheck = Date.now();
-  save(); busy = false; $('#refIcon').classList.remove('spin'); document.body.classList.remove('loading'); render();
+  save(); busy = false; $('#refIcon').classList.remove('spin'); document.body.classList.remove('loading'); render(true);
   if (fresh.length) ping();
   if (fresh.length){ notify(fresh); if (manual) toast(fresh.length + ' nouvelle(s) vidéo(s) !'); }
   else if (manual) toast(errs ? 'Erreur : ' + lastErr : 'Rien de nouveau pour l’instant');
@@ -558,7 +558,8 @@ const catOpts = sel => `<option value="">Sans catégorie</option>` +
 const empty = (icon, title, text, goTab, btn) => `<div class="empty"><div class="big" aria-hidden="true">${icon}</div><h2>${title}</h2>
   <p class="muted">${text}</p>${goTab ? `<button class="primary" data-act="tab" data-id="${goTab}">${btn}</button>` : ''}</div>`;
 
-function render(){
+// bg = redessin automatique (vérification en arrière-plan) : on ne doit jamais effacer ce que tu tapes
+function render(bg){
   const n = unseenCount();
   document.title = (n ? `(${n}) ` : '') + 'YouTube Subscription Tracker';
   const cnt = (k, v, cls) => { const b = lastCounts[k] !== undefined && lastCounts[k] !== v; lastCounts[k] = v; return v ? `<span class="count ${cls}${b ? ' bump' : ''}">${v}</span>` : ''; };
@@ -566,7 +567,12 @@ function render(){
     .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
   $('#tagline').textContent = !ready() ? 'À configurer' : S.channels.length ? `${S.channels.length} chaîne${S.channels.length > 1 ? 's' : ''} sous surveillance` : 'Aucune chaîne suivie';
   enterIdx = 0;
-  $('#main').innerHTML = tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
+  const main = $('#main'), act = document.activeElement;
+  if (bg && act && main.contains(act) && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) { moveInd(); return; }
+  const kept = {};
+  if (bg) main.querySelectorAll('input[id]').forEach(el => { if (el.type !== 'file' && el.type !== 'checkbox' && el.value) kept[el.id] = el.value; });
+  main.innerHTML = tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
+  for (const id in kept){ const el = document.getElementById(id); if (el) el.value = kept[id]; }
   popId = null;
   moveInd();
 }
@@ -850,7 +856,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && Date.now() - S.lastCheck >= 5 * 60000) refreshAll();
 });
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
-if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(); } }).catch(() => {});
+if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(true); } }).catch(() => {});
 paintTheme();
 render();
 refreshAll();
