@@ -15,6 +15,7 @@
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 // Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
+const VERSION = 6;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
@@ -31,7 +32,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors() });
     const q = new URL(request.url).searchParams;
     try {
-      if (q.has('ping')) return json({ ok: true, push: !!env.MONFIL, ai: !!env.AI });
+      if (q.has('ping')) return json({ ok: true, v: VERSION, push: !!env.MONFIL, ai: !!env.AI, cron: env.MONFIL ? await kvGet(env, 'cronSeen', 0) : 0 });
       if (q.has('resolve')) return json(await resolveChannel(q.get('resolve')));
       if (q.has('channels')) {
         const ids = cleanIds(q.get('channels').split(',')).slice(0, MAX_CHANNELS);
@@ -60,6 +61,10 @@ export default {
         if (q.has('unsubscribe')) return json(await unsubscribe(env, body));
         if (q.has('test')) return json(await testPush(env, body));
         if (q.has('acctnew')) return json(await acctNew(env, body));
+        if (q.has('substatus')) {
+          const sub = (await kvGet(env, 'subs', [])).find(x => x.endpoint === body.endpoint);
+          return json({ known: !!sub, channels: sub ? sub.channels.length : 0, total: (await kvGet(env, 'subs', [])).length });
+        }
         if (q.has('acctsave')) return json(await acctSave(env, body));
         if (q.has('ai')) {
           if (!env.AI) fail('IA pas configurée : ajoute la liaison « Workers AI » nommée AI au worker', 501);
@@ -267,6 +272,9 @@ async function acctSave(env, body) {
 /* ---------- Vérification chaque minute ---------- */
 export async function runCron(env) {
   if (!env.MONFIL) return;
+  // pour le diagnostic du site : on note (au plus une fois par heure) que le Cron tourne bien
+  const seen = await kvGet(env, 'cronSeen', 0);
+  if (Date.now() - seen > 3600000) await kvPut(env, 'cronSeen', Date.now());
   const [subs, vapid, last] = await Promise.all([kvGet(env, 'subs', []), kvGet(env, 'vapid', null), kvGet(env, 'last', {})]);
   if (!subs.length || !vapid) return;
   const all = [...new Set(subs.flatMap(s => s.channels))];

@@ -157,6 +157,13 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .seenbtn:hover{background:var(--signal);color:#fff;filter:none}
 .video.leaving{animation:leave .32s var(--ease) forwards;overflow:hidden}
 @keyframes leave{to{opacity:0;transform:translateX(40px);height:0;padding-top:0;padding-bottom:0;margin-bottom:-10px;border-width:0}}
+.diag{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:8px}
+.diag li{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.diag li b{width:22px;height:22px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:12px;background:var(--brume)}
+.diag li.yes b{background:rgba(61,220,132,.18);color:var(--menthe)}
+.diag li.no b{background:rgba(242,59,59,.18);color:var(--signal)}
+.diag li span{display:flex;flex-direction:column;gap:2px}
+.diag li small{color:var(--muted);font-size:12.5px}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -529,12 +536,12 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function unb64u(s){ s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
-async function wkPost(action, body){
+async function wkPost(action, body, keepalive){
   usage().wk++; if (action === 'ai') usage().ai++;
   if (!S.workerUrl) throw new Error('Configure d’abord ton worker');
   const u = new URL(S.workerUrl); u.searchParams.set(action, '1');
   let r;
-  try { r = await fetch(u.toString(), {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)}); }
+  try { r = await fetch(u.toString(), {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body), keepalive:!!keepalive}); }
   catch(e){ throw new Error('Worker injoignable'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error === 'Requête inconnue' ? 'Ton worker n’est pas à jour : recolle le nouveau worker.js (Tutoriels → Mettre à jour ton worker)' : (j.error || ('Erreur du worker ' + r.status)));
@@ -626,7 +633,7 @@ function videoCard(v, chTitle, mode){
     <a class="thumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
     <div class="info"><a class="vt" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
     <button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></button>
-    <div class="when">${ago(v.date)}${vtype}</div>
+    <div class="when"><time data-t="${esc(v.date)}">${ago(v.date)}</time>${vtype}</div>
     ${isNew ? `<button class="seenbtn" data-act="seen" data-id="${esc(v.id)}" aria-label="Marquer comme vue">✓ Vu</button>` : ''}</div></div>${btn}</article>`;
 }
 function renderLater(){
@@ -661,7 +668,7 @@ function paintVideoSheet(){
   const hq = `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/hqdefault.jpg`;
   const ch = S.channels.find(c => c.id === v.ch);
   $('#sheet').innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Vidéo">
-    <div class="shead"><span class="muted small">${v.type === 'short' ? 'Short' : v.type === 'live' ? 'Live' : 'Vidéo'}${v.date ? ', ' + ago(v.date) : ''}</span>
+    <div class="shead"><span class="muted small">${v.type === 'short' ? 'Short' : v.type === 'live' ? 'Live' : 'Vidéo'}${v.date ? `, <time data-t="${esc(v.date)}">${ago(v.date)}</time>` : ''}</span>
       <button class="icon" data-act="sheetClose" aria-label="Fermer">✕</button></div>
     <a class="dthumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${hq}" alt=""></a>
     <h2 class="dtitle">${esc(v.title)}</h2>
@@ -782,7 +789,7 @@ function browseCard(v, showCh){
     <div class="thumb"><img src="${esc(v.thumb)}" loading="lazy" alt="">${v.duration ? `<span class="dur">${v.duration}</span>` : ''}</div>
     <div class="info"><div class="vt">${esc(v.title)}</div>
     ${showCh ? `<div class="by"><span>${esc(v.chTitle)}</span></div>` : ''}
-    <div class="when">${v.date ? ago(v.date) : ''}</div>
+    <div class="when">${v.date ? `<time data-t="${esc(v.date)}">${ago(v.date)}</time>` : ''}</div>
     ${v.views != null || v.likes != null ? `<div class="bstats">${v.views != null ? `<span class="stat">${EYE}${fmtN(v.views)} vues</span>` : ''}${v.likes != null ? `<span class="stat">${THUMB}${fmtN(v.likes)}</span>` : ''}</div>` : ''}</div></button>
 </article>`;
 }
@@ -988,6 +995,15 @@ function saveFilter(clear){
 
 
 
+/* ---------- Dates en direct ---------- */
+// La date de sortie exacte est enregistrée une fois ; « il y a 3 min » se recalcule sur ton appareil, sans rien télécharger.
+function tickDates(){
+  if (document.hidden) return;
+  document.querySelectorAll('time[data-t]').forEach(el => { const t = ago(el.dataset.t); if (el.textContent !== t) el.textContent = t; });
+  const lc = $('#lastChk'); if (lc) lc.textContent = 'Dernière vérification ' + (S.lastCheck ? ago(S.lastCheck) : ': jamais');
+}
+setInterval(tickDates, 15000);
+
 /* ---------- Synchro entre appareils (code à copier) ---------- */
 // Ce qui voyage d'un appareil à l'autre : tes chaînes, catégories, favoris, filtres, réglages et ta clé Google.
 function syncPayload(){
@@ -1009,7 +1025,7 @@ async function pushSync(){
   if (json === S.sync.last) return;
   syncBusy = true;
   try {
-    const res = await wkPost('acctsave', {code:S.sync.code, data:JSON.parse(json)});
+    const res = await wkPost('acctsave', {code:S.sync.code, data:JSON.parse(json)}, true);
     S.sync.updated = res.updated; S.sync.last = json;
     localStorage.setItem(KEY, JSON.stringify(S));
   } catch(e){ toast('Synchro : ' + e.message); }
@@ -1032,8 +1048,11 @@ async function pullSync(){
       applySync(acc.data);
       S.sync.updated = acc.updated; S.sync.last = JSON.stringify(syncPayload());
       localStorage.setItem(KEY, JSON.stringify(S));
-      syncPush(); render(true); refreshAll();
-      if (tab !== 'feed' || view) toast('Synchronisé avec ton autre appareil');
+      syncPush();
+      const typing = $('#main').contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+      if (typing || $('#sheet').classList.contains('open')) render(true); else render();
+      refreshAll();
+      toast('Synchronisé avec ton autre appareil');
     }
   } catch(e){}
 }
@@ -1066,6 +1085,36 @@ function stopSync(){ S.sync = null; save(); }
 async function copyText(t, msg){
   try { await navigator.clipboard.writeText(t); toast(msg); }
   catch(e){ prompt('Copie ce texte :', t); }
+}
+
+
+/* ---------- Diagnostic des notifications ---------- */
+async function runDiag(){
+  const out = $('#diag'); if (!out) return;
+  const rows = [];
+  const show = () => { out.innerHTML = `<ul class="diag">${rows.map(([ok, t, fix]) => `<li class="${ok === null ? 'wait' : ok ? 'yes' : 'no'}"><b>${ok === null ? '…' : ok ? '✓' : '✗'}</b><span>${t}${fix ? `<small>${fix}</small>` : ''}</span></li>`).join('')}</ul>`; };
+  const add = (ok, t, fix) => { rows.push([ok, t, fix]); show(); return ok; };
+  const tuto = id => ` <button class="linkbtn" data-act="tuto" data-id="${id}">Voir le tutoriel</button>`;
+  if (!add(!!S.workerUrl, 'Adresse du worker enregistrée', S.workerUrl ? '' : 'Colle l’adresse de ton worker plus haut.' + tuto('worker'))) return;
+  let ping;
+  try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
+  catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
+  add((ping.v || 0) >= 6, 'Worker à jour', (ping.v || 0) >= 6 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
+  const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 6 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  if (isIOS) add(standalone, 'Site ouvert depuis l’icône de l’écran d’accueil', standalone ? '' : 'Sur iPhone, les notifications ne marchent que dans l’app installée.' + tuto('iphone'));
+  if (!add(pushSupported, 'Notifications prises en charge par ce navigateur', pushSupported ? '' : 'Ce navigateur ne gère pas les notifications push.')) return;
+  const perm = Notification.permission;
+  add(perm === 'granted', 'Notifications autorisées', perm === 'granted' ? '' : perm === 'denied' ? 'Tu les as refusées : va dans Réglages iPhone → Notifications → Sub Tracker et autorise-les.' : 'Appuie sur « Activer les notifications ».');
+  const sub = await currentSub().catch(() => null);
+  if (!add(!!sub, 'Cet appareil est abonné', sub ? '' : 'Appuie sur « Activer les notifications » (plus haut).')) return;
+  try {
+    const st = await wkPost('substatus', {endpoint:sub.endpoint});
+    add(st.known, 'Le worker connaît cet appareil', st.known ? `${st.channels} chaîne(s) surveillée(s)` : 'Désactive puis réactive les notifications ici.');
+    if (st.known && st.channels !== S.channels.length) { syncPush(); add(true, 'Liste des chaînes envoyée au worker', 'Elle était différente, c’est corrigé.'); }
+  } catch(e){ add(false, 'Le worker connaît cet appareil', esc(e.message)); }
+  add(true, 'Tout est prêt', 'Appuie sur « Envoyer un test ». Les vraies notifs arrivent seulement pour les vidéos sorties après l’activation, et suivent tes filtres.');
 }
 
 /* ---------- Tutoriels ---------- */
@@ -1423,6 +1472,8 @@ function renderSettings(){
     ${S.push
       ? `<p class="ok">🔔 Activées sur cet appareil</p><div class="row"><button data-act="pushTest">Envoyer un test</button><button data-act="pushOff">Désactiver</button></div>`
       : `<button class="primary" data-act="pushOn">🔔 Activer les notifications</button>`}
+    <div style="margin-top:12px"><button data-act="diag">🩺 Diagnostic des notifications</button></div>
+    <div id="diag"></div>
     ${isIOS && !standalone ? `<p class="small" style="color:var(--gold)">📱 Sur iPhone, ajoute d’abord le site à l’écran d’accueil, puis ouvre-le depuis l’icône.</p>` : ''}
     <div class="row" style="gap:14px">${tl('notifs', 'Tutoriel : activer les notifications')}${isIOS ? tl('iphone', 'Tutoriel : installer sur iPhone') : ''}</div>
     <h2 style="margin-top:18px">Rafraîchissement du site</h2>
@@ -1487,6 +1538,7 @@ document.addEventListener('click', async e => {
     case 'follow': followChannel(); break;
     case 'back': goBack(); break;
     case 'tuto': openTuto(id); break;
+    case 'diag': el.disabled = true; await runDiag(); el.disabled = false; break;
     case 'seen': {
       S.seen[id] = 1; save();
       const art = el.closest('.video');
@@ -1645,7 +1697,9 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 }
 setInterval(() => { if (Date.now() - S.lastCheck >= S.intervalSec * 1000 - 500) refreshAll(); }, 5000);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) pullSync();
+  // en quittant l'app : on envoie tout de suite les changements en attente (sinon iOS peut les perdre)
+  if (document.hidden && S.sync?.code){ clearTimeout(syncTimer2); pushSync(); }
+  if (!document.hidden){ pullSync(); tickDates(); }
   if (!document.hidden && Date.now() - S.lastCheck >= 5 * 60000) refreshAll();
 });
 // lien de synchro ouvert sur un nouvel appareil : …/#sync=CODE@worker
@@ -1658,6 +1712,9 @@ document.addEventListener('visibilitychange', () => {
   catch(e){ toast(e.message); }
 })();
 pullSync();
+addEventListener('focus', pullSync);
+addEventListener('pageshow', pullSync);
+setInterval(() => { if (!document.hidden) pullSync(); }, 30000);
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(true); } }).catch(() => {});
 paintTheme();
