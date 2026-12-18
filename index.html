@@ -142,6 +142,7 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .qbar{height:8px;border-radius:99px;background:var(--brume);overflow:hidden;margin:8px 0 4px}
 .qbar i{display:block;height:100%;background:var(--menthe);border-radius:99px;transition:width .6s var(--ease)}
 .qrow p{margin:4px 0 0}
+.qpct{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--craie)}
 .tutobtn{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;padding:16px;margin-top:6px;border:1px solid var(--ligne);background:var(--ardoise);font-size:16px}
 .tuto summary{display:flex;flex-direction:column;gap:3px;color:var(--craie);list-style:none}
 .tuto summary::-webkit-details-marker{display:none}
@@ -318,9 +319,9 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '18 déc. 2026, 22 h';
+const SITE_VERSION = '18 déc. 2026, 22 h 45';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -468,7 +469,7 @@ function applyVideos(ch, list){
   for (const v of vids){
     if (!ch.init) S.seen[v.id] = 1;            // 1er chargement : rien n'est "nouveau"
     else if (!known.has(v.id) && !S.seen[v.id]){
-      if (+new Date(v.date) > newest) fresh.push(v);
+      if (+new Date(v.date) > newest){ fresh.push(v); S.inbox[v.id] = v; }   // gardée jusqu'à ce que TU la marques « Vu »
       else S.seen[v.id] = 1;                    // une vieille vidéo qui réapparaît dans le flux n'est pas nouvelle
     }
   }
@@ -512,14 +513,14 @@ async function refreshAll(manual){
       try { fresh.push(...await fetchChannel(ch)); } catch(e){ errs++; lastErr = e.message; }
     });
   }
-  const keep = new Set(Object.values(S.videos).flat().map(v => v.id));
+  const keep = new Set([...Object.values(S.videos).flat().map(v => v.id), ...Object.keys(S.inbox)]);
   for (const id in S.seen) if (!keep.has(id)) delete S.seen[id];
   for (const k in S.aiCache) if (!keep.has(k.split(':')[1])) delete S.aiCache[k];
   S.lastCheck = Date.now();
   save(); busy = false; $('#refIcon').classList.remove('spin'); document.body.classList.remove('loading'); render(true);
   await runAI();                                   // l'IA trie d'abord…
   const shown = fresh.filter(visible);             // …puis on n'annonce que les vidéos que tes filtres laissent passer
-  for (const v of fresh) if (!visible(v)) S.seen[v.id] = 1;   // une vidéo masquée ne compte jamais comme « nouvelle »
+  for (const v of fresh) if (!visible(v)){ S.seen[v.id] = 1; delete S.inbox[v.id]; }   // une vidéo masquée ne compte jamais comme « nouvelle »
   if (fresh.length) save();
   if (shown.length){ ping(); notify(shown); if (manual) toast(shown.length + ' nouvelle' + (shown.length > 1 ? 's vidéos' : ' vidéo') + ' !'); }
   else if (manual) toast(errs ? 'Erreur : ' + lastErr : 'Rien de nouveau pour l’instant');
@@ -990,7 +991,7 @@ function openFilter(kind, id){
 function closeSheet(){ $('#sheet').classList.remove('open'); fTarget = null; sheetVid = null; }
 function markSeen(id){
   if (S.seen[id]) return;
-  S.seen[id] = 1; save();
+  S.seen[id] = 1; delete S.inbox[id]; save();
   document.querySelectorAll(`[data-vid="${CSS.escape(id)}"]`).forEach(a => { const art = a.closest('.video'); if (art){ art.classList.remove('new'); art.querySelector('.badge')?.remove(); } });
   lastSig = feedSig();
   paintHeader();
@@ -1274,7 +1275,18 @@ function groupedList(vids, byId){
 const skeleton = () => `<div class="list">${Array.from({length:4}, () => `<div class="video skel"><div class="vlink"><div class="thumb"></div>
   <div class="info" style="flex:1;gap:10px"><div class="sk" style="width:90%"></div><div class="sk" style="width:60%"></div><div class="sk" style="width:35%"></div></div></div></div>`).join('')}</div>`;
 let lastCounts = {};
-const unseenCount = () => Object.values(S.videos).flat().filter(v => !S.seen[v.id] && visible(v)).length;
+// toutes les vidéos du fil : celles des flux + les nouveautés gardées (même si elles ont quitté le flux de YouTube)
+function allFeed(chFilter){
+  const out = new Map();
+  for (const c of S.channels) if (!chFilter || chFilter(c)) for (const v of S.videos[c.id] || []) out.set(v.id, v);
+  for (const v of Object.values(S.inbox)){
+    if (S.seen[v.id] || out.has(v.id)) continue;
+    const c = S.channels.find(x => x.id === v.ch);
+    if (!chFilter || (c ? chFilter(c) : filter === 'all')) out.set(v.id, v);
+  }
+  return [...out.values()];
+}
+const unseenCount = () => allFeed().filter(v => !S.seen[v.id] && visible(v)).length;
 const chVisible = ch => filter === 'all' || (filter === 'fav' && ch.fav) || ch.cat === filter || (filter === 'none' && !ch.cat);
 const catOpts = sel => `<option value="">Sans catégorie</option>` +
   S.categories.map(c => `<option value="${esc(c.id)}" ${sel === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -1326,7 +1338,7 @@ addEventListener('keydown', e => {
 });
 
 function feedList(){
-  let vids = S.channels.filter(chVisible).flatMap(c => S.videos[c.id] || []);
+  let vids = allFeed(chVisible);
   const nNew = vids.filter(v => !S.seen[v.id] && visible(v)).length;
   if (S.onlyNew) vids = vids.filter(v => !S.seen[v.id]);
   const nHidden = vids.filter(v => !visible(v)).length;     // compté dans la vue actuelle : « afficher » montre bien ces vidéos-là
@@ -1432,10 +1444,11 @@ function nextReset(tz){
   return new Date(now + 86400000);
 }
 const hhmm = d => d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
-const pctOf = (used, max) => { const p = used / max * 100; return (p > 0 && p < 1 ? '< 1' : Math.round(p)) + ' %'; };
+const pctOf = (used, max) => (used / max * 100).toLocaleString('fr-FR', {minimumFractionDigits:3, maximumFractionDigits:3}) + ' %';
 function qbar(used, max){
   const pct = Math.min(100, Math.round(used / max * 100));
-  return `<div class="qbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, used ? 1 : 0)}%;${pct >= 80 ? 'background:var(--signal)' : ''}"></i></div>`;
+  return `<div class="qbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, used ? 1 : 0)}%;${pct >= 80 ? 'background:var(--signal)' : ''}"></i></div>
+    <div class="qpct">${pctOf(used, max)} utilisés</div>`;
 }
 function renderQuotas(){
   const g = quotaUsed(), u = usage();
@@ -1443,9 +1456,9 @@ function renderQuotas(){
   const cron = S.workerUrl && S.push ? sinceUtc : 0;
   const wkTotal = u.wk + cron;
   return `<section class="card"><h2>Mes quotas du jour</h2>
-    <div class="qrow"><div class="qhead"><b>Clé API Google</b><span>${g.toLocaleString('fr-FR')} / 10 000 unités (${pctOf(g, QUOTA_MAX)})</span></div>${qbar(g, QUOTA_MAX)}
+    <div class="qrow"><div class="qhead"><b>Clé API Google</b><span>${g.toLocaleString('fr-FR')} / 10 000 unités</span></div>${qbar(g, QUOTA_MAX)}
       <p class="muted small">${S.apiKey ? 'Utilisée par les pages de chaînes et les stats des vidéos.' : 'Aucune clé enregistrée : rien n’est consommé.'} Remise à zéro à ${hhmm(nextReset('America/Los_Angeles'))}.</p></div>
-    <div class="qrow"><div class="qhead"><b>Worker Cloudflare</b><span>≈ ${wkTotal.toLocaleString('fr-FR')} / 100 000 requêtes (${pctOf(wkTotal, 100000)})</span></div>${qbar(wkTotal, 100000)}
+    <div class="qrow"><div class="qhead"><b>Worker Cloudflare</b><span>≈ ${wkTotal.toLocaleString('fr-FR')} / 100 000 requêtes</span></div>${qbar(wkTotal, 100000)}
       <p class="muted small">${u.wk.toLocaleString('fr-FR')} depuis cet appareil${cron ? `, plus environ ${cron.toLocaleString('fr-FR')} pour les notifications (une vérification par minute)` : ''}. Remise à zéro à ${hhmm(nextReset('UTC'))}.</p></div>
     <div class="qrow"><div class="qhead"><b>Filtre IA</b><span>${u.ai} appel${u.ai > 1 ? 's' : ''}</span></div>
       <p class="muted small">Chaque appel juge jusqu’à 10 vidéos. Cloudflare offre 10 000 « neurones » par jour ; le chiffre exact est dans ton tableau de bord Cloudflare → Workers AI.</p></div>
@@ -1551,7 +1564,7 @@ document.addEventListener('click', async e => {
     case 'tuto': openTuto(id); break;
     case 'diag': el.disabled = true; await runDiag(); el.disabled = false; break;
     case 'seen': {
-      S.seen[id] = 1; save();
+      S.seen[id] = 1; delete S.inbox[id]; save();
       const art = el.closest('.video');
       if (S.onlyNew && art){
         art.style.height = art.offsetHeight + 'px';
@@ -1594,7 +1607,7 @@ document.addEventListener('click', async e => {
     case 'filter': filter = id; render(); break;
     case 'onlyNew': S.onlyNew = el.dataset.v === '1'; save(); render(); break;
     case 'seenAll':
-      S.channels.filter(chVisible).forEach(c => (S.videos[c.id] || []).forEach(v => S.seen[v.id] = 1));
+      allFeed(chVisible).forEach(v => { S.seen[v.id] = 1; delete S.inbox[v.id]; });
       save(); render(); break;
     case 'refresh': refreshAll(true); break;
     case 'fOpen': openFilter(el.dataset.kind, id); break;
@@ -1608,7 +1621,7 @@ document.addEventListener('click', async e => {
     case 'down': moveCh(id, 1); break;
     case 'delch': {
       const c = S.channels.find(c => c.id === id);
-      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; delete S.filters.chans[id]; save(); render(); syncPush(); }
+      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; delete S.filters.chans[id]; for (const k in S.inbox) if (S.inbox[k].ch === id) delete S.inbox[k]; save(); render(); syncPush(); }
       break; }
     case 'catUp': moveCat(id, -1); break;
     case 'catDown': moveCat(id, 1); break;
@@ -1728,6 +1741,7 @@ addEventListener('pageshow', pullSync);
 setInterval(() => { if (!document.hidden) pullSync(); }, 30000);
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(true); } }).catch(() => {});
+for (const v of Object.values(S.videos).flat()) if (!S.seen[v.id] && !S.inbox[v.id]) S.inbox[v.id] = v;
 paintTheme();
 if (S.push) setTimeout(syncPush, 3000);   // le worker reçoit toujours tes derniers filtres, même s'il a été mis à jour entre-temps
 render();
