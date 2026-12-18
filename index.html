@@ -369,7 +369,7 @@ async function wk(params){
   let r;
   try { r = await fetch(u.toString()); } catch(e){ throw new Error('Worker injoignable (vérifie son adresse)'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j.error || ('Erreur du worker ' + r.status));
+  if (!r.ok || j.error) throw new Error(j.error === 'Requête inconnue' ? 'Ton worker n’est pas à jour : recolle le nouveau worker.js (Tutoriels → Mettre à jour ton worker)' : (j.error || ('Erreur du worker ' + r.status)));
   return j;
 }
 
@@ -533,7 +533,7 @@ async function wkPost(action, body){
   try { r = await fetch(u.toString(), {method:'POST', headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)}); }
   catch(e){ throw new Error('Worker injoignable'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j.error || ('Erreur du worker ' + r.status));
+  if (!r.ok || j.error) throw new Error(j.error === 'Requête inconnue' ? 'Ton worker n’est pas à jour : recolle le nouveau worker.js (Tutoriels → Mettre à jour ton worker)' : (j.error || ('Erreur du worker ' + r.status)));
   return j;
 }
 const siteUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
