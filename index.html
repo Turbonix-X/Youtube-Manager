@@ -318,6 +318,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 
 <script>
 const KEY = 'monfil_v1';
+const SITE_VERSION = '18 déc. 2026, 15 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -508,9 +509,11 @@ async function refreshAll(manual){
   for (const k in S.aiCache) if (!keep.has(k.split(':')[1])) delete S.aiCache[k];
   S.lastCheck = Date.now();
   save(); busy = false; $('#refIcon').classList.remove('spin'); document.body.classList.remove('loading'); render(true);
-  if (fresh.length) ping();
-  runAI();
-  if (fresh.length){ notify(fresh.filter(visible)); if (manual) toast(fresh.length + ' nouvelle(s) vidéo(s) !'); }
+  await runAI();                                   // l'IA trie d'abord…
+  const shown = fresh.filter(visible);             // …puis on n'annonce que les vidéos que tes filtres laissent passer
+  for (const v of fresh) if (!visible(v)) S.seen[v.id] = 1;   // une vidéo masquée ne compte jamais comme « nouvelle »
+  if (fresh.length) save();
+  if (shown.length){ ping(); notify(shown); if (manual) toast(shown.length + ' nouvelle' + (shown.length > 1 ? 's vidéos' : ' vidéo') + ' !'); }
   else if (manual) toast(errs ? 'Erreur : ' + lastErr : 'Rien de nouveau pour l’instant');
 }
 
@@ -1147,6 +1150,7 @@ const TUTOS = [
     <li>Vérifie : ouvre l’adresse du worker avec <b>?ping</b> à la fin. Tu dois voir <code>"push":true</code>.</li>
     <li>Sur iPhone, installe d’abord le site sur l’écran d’accueil (tutoriel suivant).</li>
     <li>Réglages → <b>Activer les notifications</b> → autorise. Puis <b>Envoyer un test</b>.</li>
+    <li>Si rien n’arrive : Réglages → carte « Notifications » → <b>🩺 Diagnostic des notifications</b>. Il te dit exactement quelle étape manque.</li>
   </ol>`],
   ['iphone', 'Installer le site sur l’iPhone', 'Obligatoire sur iPhone pour recevoir les notifications.', `<ol>
     <li>Ouvre le site dans <b>Safari</b>.</li>
@@ -1494,7 +1498,8 @@ function renderSettings(){
     <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
     <p class="muted small">Pour retrouver tes chaînes, catégories et filtres sur un autre appareil (la clé API n’est pas incluse).</p>
     <button class="danger" data-act="reset">Tout effacer</button></section>
-  <button class="tutobtn" data-act="tuto" data-id="">📘 Tutoriels<span class="muted small">Tous les guides pas à pas</span></button>`;
+  <button class="tutobtn" data-act="tuto" data-id="">📘 Tutoriels<span class="muted small">Tous les guides pas à pas</span></button>
+  <p class="muted small center" style="margin-top:14px">Version du site : ${SITE_VERSION}</p>`;
 }
 
 /* ---------- Actions ---------- */
@@ -1718,6 +1723,7 @@ setInterval(() => { if (!document.hidden) pullSync(); }, 30000);
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(true); } }).catch(() => {});
 paintTheme();
+if (S.push) setTimeout(syncPush, 3000);   // le worker reçoit toujours tes derniers filtres, même s'il a été mis à jour entre-temps
 render();
 refreshAll();
 </script>
