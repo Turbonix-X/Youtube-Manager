@@ -96,7 +96,7 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .stat svg{opacity:.8}
 .back{display:inline-flex;align-items:center;gap:6px;background:none;padding:6px 4px;color:var(--muted);font-weight:500;margin-bottom:8px}
 .chead{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
-.chead img{width:76px;height:76px;border-radius:50%;background:var(--brume);flex:none}
+.chead > img{border-radius:50%;flex:none}
 .chead h2{font-size:22px;margin:0 0 4px}
 .chead .cinfo{flex:1;min-width:180px}
 .kpis{display:flex;gap:18px;flex-wrap:wrap;margin-top:6px}
@@ -119,8 +119,21 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .desc{white-space:pre-wrap;font-size:13.5px;color:var(--muted);max-height:220px;overflow-y:auto;margin-top:8px}
 .listhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
 .listhead h2{flex:1;margin:0;font-size:19px}
-#searchBtn,#themeBtn,#refBtn{padding:0!important;display:grid!important;place-items:center;flex:none}
-#searchBtn span,#themeBtn span,#refBtn span{display:grid!important;place-items:center;line-height:0}
+#searchBtn,#themeBtn,#refBtn{padding:0!important;position:relative;flex:none;-webkit-appearance:none;appearance:none}
+#searchBtn svg,#themeBtn svg,#refBtn svg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:block}
+#searchBtn span,#themeBtn span,#refBtn span{position:absolute;inset:0;display:block}
+#refIcon.spin{animation:none}#refIcon.spin svg{animation:spin2 .9s linear infinite}
+@keyframes spin2{to{transform:translate(-50%,-50%) rotate(360deg)}}
+.cpage{margin-bottom:14px}
+.cbanner{aspect-ratio:6/1;border-radius:12px;overflow:hidden;background:linear-gradient(120deg,var(--brume),var(--ardoise));min-height:56px}
+.cbanner img{width:100%;height:100%;object-fit:cover;display:block}
+.cpage .chead{margin-top:10px;padding:0 6px;align-items:flex-start}
+.cpage .chead > .row{flex-basis:100%}
+.cav{margin-top:-46px;width:84px!important;height:84px!important;border-radius:50%;border:4px solid var(--nuit);background:var(--brume);flex:none;object-fit:cover}
+.cabout{margin:4px 6px 0}
+.ctools{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 14px}
+.sortsel{display:flex;align-items:center;gap:8px}
+.sortsel select{padding:7px 10px}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -662,41 +675,81 @@ async function loadVideoStats(id){
 const SUBS = [['video', 'Vidéos', 'UULF'], ['short', 'Shorts', 'UUSH'], ['live', 'Lives', 'UULV']];
 function pushView(v){ if (view) viewStack.push({...view, y:scrollY}); view = v; render(); scrollTo(0, 0); }
 function goBack(){ const prev = viewStack.pop() || null; view = prev; render(); if (prev) requestAnimationFrame(() => scrollTo(0, prev.y || 0)); }
+const SORTS = [['new', 'Plus récentes'], ['old', 'Plus anciennes'], ['pop', 'Plus populaires'], ['unpop', 'Moins populaires']];
+const MAX_ALL = 3000;   // au-delà, on arrête de tout charger (environ 120 unités de quota)
 function openChannel(id){
   if (!id) return;
-  pushView({kind:'chan', id, sub:'video', items:[], next:'', info:null, loading:true, err:''});
-  if (S.apiKey) loadChannel(true);
+  const known = S.channels.find(c => c.id === id);
+  const any = [...vCache.values()].find(v => v.ch === id);
+  pushView({kind:'chan', id, sub:'video', sort:'new', all:[], next:'', done:false, show:24, progress:'',
+    info:{title:known?.title || any?.chTitle || '', thumb:known?.thumb || '', partial:true}, loading:true, err:''});
+  if (S.apiKey) loadChannel(true); else loadChannelLite();
+}
+// Sans clé Google : les 15 dernières publications via ton worker (gratuit)
+async function loadChannelLite(){
+  const V = view; if (!V || V.kind !== 'chan') return;
+  V.loading = true; render();
+  try {
+    if (!S.workerUrl) throw new Error('Ajoute ton worker ou ta clé API Google dans Réglages');
+    const d = (await wk({channels:V.id}))[V.id];
+    if (!d || d.error) throw new Error(d?.error || 'Chaîne introuvable');
+    V.info.title = V.info.title || d.title;
+    V.lite = (d.videos || []).map(v => remember({...v, ch:V.id, chTitle:V.info.title}));
+    V.done = true;
+  } catch(e){ V.err = e.message; }
+  V.loading = false;
+  if (view === V) render();
+}
+async function fetchPage(V){
+  const pref = SUBS.find(x => x[0] === V.sub)[2];
+  let j;
+  try { j = await api('playlistItems', {part:'snippet,contentDetails', playlistId:pref + V.id.slice(2), maxResults:50, ...(V.next ? {pageToken:V.next} : {})}); }
+  catch(e){ if (e.empty) j = {items:[]}; else throw e; }
+  const ids = (j.items || []).map(i => i.contentDetails.videoId);
+  const stats = {};
+  if (ids.length){
+    const s2 = await api('videos', {part:'statistics,contentDetails', id:ids.join(',')});
+    for (const it of s2.items || []) stats[it.id] = it;
+  }
+  const got = (j.items || []).filter(i => stats[i.contentDetails.videoId]).map(i => { const st = stats[i.contentDetails.videoId]; return remember({
+    id:i.contentDetails.videoId, title:i.snippet.title, ch:V.id, chTitle:V.info?.title || '', type:V.sub,
+    date:i.contentDetails.videoPublishedAt || i.snippet.publishedAt, desc:i.snippet.description,
+    thumb:i.snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${i.contentDetails.videoId}/mqdefault.jpg`,
+    views:st.statistics?.viewCount, likes:st.statistics?.likeCount, duration:fmtDur(st.contentDetails?.duration)}); });
+  V.all.push(...got); V.next = j.nextPageToken || ''; V.done = !V.next;
 }
 async function loadChannel(first){
   const V = view; if (!V || V.kind !== 'chan') return;
   V.loading = true; V.err = ''; render();
   try {
     if (first){
-      const j = await api('channels', {part:'snippet,statistics', id:V.id});
+      const j = await api('channels', {part:'snippet,statistics,brandingSettings', id:V.id});
       const c = j.items?.[0]; if (!c) throw new Error('Chaîne introuvable');
-      V.info = {title:c.snippet.title, thumb:c.snippet.thumbnails?.medium?.url || c.snippet.thumbnails?.default?.url || '', handle:c.snippet.customUrl || '',
+      V.info = {title:c.snippet.title, thumb:c.snippet.thumbnails?.high?.url || c.snippet.thumbnails?.medium?.url || '', handle:c.snippet.customUrl || '',
+        desc:c.snippet.description || '', banner:c.brandingSettings?.image?.bannerExternalUrl || '', country:c.snippet.country || '', since:c.snippet.publishedAt,
         subs:c.statistics.hiddenSubscriberCount ? null : c.statistics.subscriberCount, videos:c.statistics.videoCount, views:c.statistics.viewCount};
     }
-    const pref = SUBS.find(x => x[0] === V.sub)[2];
-    let j;
-    try { j = await api('playlistItems', {part:'snippet,contentDetails', playlistId:pref + V.id.slice(2), maxResults:24, ...(V.next ? {pageToken:V.next} : {})}); }
-    catch(e){ if (e.empty) j = {items:[]}; else throw e; }
-    const ids = (j.items || []).map(i => i.contentDetails.videoId);
-    const stats = {};
-    if (ids.length){
-      const s2 = await api('videos', {part:'statistics,contentDetails', id:ids.join(',')});
-      for (const it of s2.items || []) stats[it.id] = it;
+    if (V.sort === 'new'){ if (!V.done && V.all.length < V.show) await fetchPage(V); }
+    else {
+      // pour trier par date ou popularité, il faut toutes les vidéos : on les charge page par page
+      while (!V.done && V.all.length < MAX_ALL && view === V){
+        await fetchPage(V);
+        V.progress = `${V.all.length} vidéos chargées…`;
+        const pg = document.getElementById('chanProgress'); if (pg) pg.textContent = V.progress;
+      }
     }
-    const got = (j.items || []).filter(i => stats[i.contentDetails.videoId]).map(i => remember({
-      id:i.contentDetails.videoId, title:i.snippet.title, ch:V.id, chTitle:V.info?.title || '', type:V.sub,
-      date:i.contentDetails.videoPublishedAt || i.snippet.publishedAt, desc:i.snippet.description,
-      thumb:i.snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${i.contentDetails.videoId}/mqdefault.jpg`,
-      views:stats[i.contentDetails.videoId].statistics?.viewCount, likes:stats[i.contentDetails.videoId].statistics?.likeCount,
-      duration:fmtDur(stats[i.contentDetails.videoId].contentDetails?.duration)}));
-    V.items.push(...got); V.next = j.nextPageToken || '';
   } catch(e){ V.err = e.message; }
-  V.loading = false;
+  V.loading = false; V.progress = '';
   if (view === V) render();
+}
+function chanList(V){
+  let list = V.lite ? V.lite.filter(v => (v.type || 'video') === V.sub) : V.all.slice();
+  const views = v => +v.views || 0;
+  if (V.sort === 'old') list.sort((a, b) => new Date(a.date) - new Date(b.date));
+  else if (V.sort === 'pop') list.sort((a, b) => views(b) - views(a));
+  else if (V.sort === 'unpop') list.sort((a, b) => views(a) - views(b));
+  else list.sort((a, b) => new Date(b.date) - new Date(a.date));
+  return list;
 }
 function browseCard(v, showCh){
   const fresh = !shown.has('b' + v.id); shown.add('b' + v.id);
@@ -715,16 +768,33 @@ function renderView(){
   const V = view;
   let h = `<button class="back" data-act="back">← Retour</button>`;
   if (V.kind === 'chan'){
-    if (!S.apiKey) return h + keyNeeded();
-    const I = V.info, followed = S.channels.some(c => c.id === V.id);
-    h += I ? `<div class="chead"><img src="${esc(I.thumb)}" alt="">
-      <div class="cinfo"><h2>${esc(I.title)}</h2><div class="muted small">${esc(I.handle)}</div>
-        <div class="kpis"><div><b>${I.subs == null ? 'Caché' : fmtN(I.subs)}</b><span>abonnés</span></div><div><b>${fmtN(I.videos)}</b><span>vidéos</span></div><div><b>${fmtN(I.views)}</b><span>vues au total</span></div></div></div>
-      <div class="row"><button class="${followed ? '' : 'primary'}" data-act="follow" ${followed ? 'disabled' : ''}>${followed ? '✓ Suivie' : '＋ Suivre'}</button>
-      <a class="btnlink" style="background:var(--brume);color:var(--craie)" href="https://www.youtube.com/channel/${esc(V.id)}" target="_blank" rel="noopener">Ouvrir sur YouTube</a></div></div>` : '';
-    h += `<div class="seg" style="display:inline-flex;margin-bottom:14px">${SUBS.map(([k, l]) => `<button class="${V.sub === k ? 'on' : ''}" data-act="chanSub" data-id="${k}">${l}</button>`).join('')}</div>`;
-    if (V.items.length) h += `<div class="list">${V.items.map(v => browseCard(v, false)).join('')}</div>`;
+    const I = V.info || {}, followed = S.channels.some(c => c.id === V.id);
+    const banner = I.banner ? I.banner + '=w1600-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj' : '';
+    h += `<div class="cpage">
+      <div class="cbanner">${banner ? `<img src="${esc(banner)}" alt="">` : ''}</div>
+      <div class="chead">
+        <img class="cav" src="${esc(I.thumb || '')}" alt="">
+        <div class="cinfo"><h2>${esc(I.title || 'Chaîne')}</h2>
+          <div class="muted small">${esc(I.handle || '')}${I.since ? ` · depuis ${new Date(I.since).getFullYear()}` : ''}</div>
+          ${I.partial ? '' : `<div class="kpis"><div><b>${I.subs == null ? 'Caché' : fmtN(I.subs)}</b><span>abonnés</span></div><div><b>${fmtN(I.videos)}</b><span>vidéos</span></div><div><b>${fmtN(I.views)}</b><span>vues au total</span></div></div>`}
+        </div>
+        <div class="row"><button class="${followed ? '' : 'primary'}" data-act="follow" ${followed || !I.title ? 'disabled' : ''}>${followed ? '✓ Suivie' : '＋ Suivre'}</button>
+          <a class="btnlink" style="background:var(--brume);color:var(--craie)" href="https://www.youtube.com/channel/${esc(V.id)}" target="_blank" rel="noopener">Ouvrir sur YouTube</a></div>
+      </div>
+      ${I.desc ? `<details class="cabout"><summary>À propos</summary><div class="desc">${esc(I.desc)}</div></details>` : ''}
+    </div>`;
+    if (!S.apiKey) h += `<p class="small" style="background:var(--brume);padding:10px 12px;border-radius:9px">Sans clé API Google, tu vois seulement les 15 dernières publications. <button class="linkbtn" data-act="tab" data-id="settings">Ajoute ta clé</button> pour la bannière, les abonnés et toutes les vidéos.</p>`;
+    h += `<div class="ctools"><div class="seg">${SUBS.map(([k, l]) => `<button class="${V.sub === k ? 'on' : ''}" data-act="chanSub" data-id="${k}">${l}</button>`).join('')}</div>
+      <label class="sortsel"><span class="muted small">Trier</span><select data-act="chanSort">${SORTS.map(([k, l]) => `<option value="${k}" ${V.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+    if (V.sort !== 'new' && S.apiKey && !V.done) h += `<p class="muted small" id="chanProgress">${esc(V.progress || 'Chargement de toutes les vidéos pour trier…')}</p>`;
+    const list = chanList(V);
+    if (list.length) h += `<div class="list">${list.slice(0, V.show).map(v => browseCard(v, false)).join('')}</div>`;
     else if (!V.loading && !V.err) h += empty('📭', 'Rien ici', V.sub === 'live' ? 'Cette chaîne n’a pas de live.' : V.sub === 'short' ? 'Cette chaîne n’a pas de Shorts.' : 'Aucune vidéo trouvée.');
+    if (V.loading && !list.length) h += skeleton();
+    if (V.err) h += `<p class="center" style="color:var(--signal)">${esc(V.err)}</p>`;
+    if (!V.loading && (list.length > V.show || (!V.done && V.sort === 'new' && S.apiKey))) h += `<div class="center" style="margin-top:16px"><button data-act="chanMore">Afficher plus</button></div>`;
+    if (V.loading && list.length) h += `<p class="muted small center">Chargement…</p>`;
+    return h;
   } else {
     h += `<form class="searchbar" id="searchForm"><input id="sq" type="search" value="${esc(V.q)}" placeholder="Rechercher une vidéo ou une chaîne sur YouTube" autocomplete="off" enterkeyhint="search"><button class="primary">Rechercher</button></form>`;
     if (!S.apiKey) return h + keyNeeded();
@@ -766,7 +836,7 @@ async function doSearch(more){
 }
 function decodeHtml(t){ const d = document.createElement('textarea'); d.innerHTML = t || ''; return d.value; }
 async function followChannel(){
-  const V = view; if (!V?.info || S.channels.some(c => c.id === V.id)) return;
+  const V = view; if (!V?.info?.title || S.channels.some(c => c.id === V.id)) return;
   const ch = {id:V.id, title:V.info.title, thumb:V.info.thumb, uploads:'UU' + V.id.slice(2), cat:'', fav:false, init:false};
   S.channels.push(ch); save(); syncPush(); render();
   toast(ch.title + ' ajoutée à tes chaînes');
@@ -986,10 +1056,10 @@ addEventListener('keydown', e => {
 
 function feedList(){
   let vids = S.channels.filter(chVisible).flatMap(c => S.videos[c.id] || []);
-  const nHidden = vids.filter(v => !visible(v)).length;
-  if (!S.showHidden) vids = vids.filter(visible);
   const nNew = vids.filter(v => !S.seen[v.id] && visible(v)).length;
   if (S.onlyNew) vids = vids.filter(v => !S.seen[v.id]);
+  const nHidden = vids.filter(v => !visible(v)).length;     // compté dans la vue actuelle : « afficher » montre bien ces vidéos-là
+  if (!S.showHidden) vids = vids.filter(visible);
   vids.sort((a, b) => new Date(b.date) - new Date(a.date));
   return {vids, nHidden, nNew};
 }
@@ -1166,8 +1236,8 @@ document.addEventListener('click', async e => {
     case 'vOpen': openVideo(id); break;
     case 'sheetClose': closeSheet(); break;
     case 'chan': closeSheet(); openChannel(id); break;
-    case 'chanSub': if (view?.kind === 'chan' && view.sub !== id){ Object.assign(view, {sub:id, items:[], next:''}); loadChannel(false); } break;
-    case 'chanMore': loadChannel(false); break;
+    case 'chanSub': if (view?.kind === 'chan' && view.sub !== id){ Object.assign(view, {sub:id, all:[], next:'', done:!S.apiKey, show:24}); if (S.apiKey) loadChannel(false); else render(); } break;
+    case 'chanMore': if (view?.kind === 'chan'){ view.show += 24; if (S.apiKey && view.sort === 'new' && view.all.length < view.show && !view.done) loadChannel(false); else render(); } break;
     case 'follow': followChannel(); break;
     case 'back': goBack(); break;
     case 'openSearch': openSearch(); break;
@@ -1252,6 +1322,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.act === 'chanSort' && view?.kind === 'chan'){ view.sort = el.value; view.show = 24; if (S.apiKey && el.value !== 'new' && !view.done) loadChannel(false); else render(); return; }
   if (el.dataset.list && sheetVid){ toggleInList(el.dataset.list, sheetVid); if (!view) render(); return; }
   if (el.dataset.act === 'setcat'){ const c = S.channels.find(c => c.id === el.dataset.id); c.cat = el.value; save(); render(); syncPush(); }
   else if (el.dataset.act === 'themeSel'){ setTheme(el.value, el); }

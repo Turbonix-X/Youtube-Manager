@@ -128,6 +128,8 @@ export function parseFeed(xml) {
       id, title: tag(e, 'title'), date: tag(e, 'published'), thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
       type: link.includes('/shorts/') ? 'short' : 'video',
       desc: tag(e, 'media:description').slice(0, 500),
+      views: (e.match(/<media:statistics views="(\d+)"/) || [])[1],
+      likes: (e.match(/<media:starRating count="(\d+)"/) || [])[1],
     });
   }
   return { title: tag(parts[0], 'title'), videos };
