@@ -1117,7 +1117,8 @@ async function runDiag(){
     add(st.known, 'Le worker connaît cet appareil', st.known ? `${st.channels} chaîne(s) surveillée(s)` : 'Désactive puis réactive les notifications ici.');
     if (st.known && st.channels !== S.channels.length) { syncPush(); add(true, 'Liste des chaînes envoyée au worker', 'Elle était différente, c’est corrigé.'); }
   } catch(e){ add(false, 'Le worker connaît cet appareil', esc(e.message)); }
-  add(true, 'Tout est prêt', 'Appuie sur « Envoyer un test ». Les vraies notifs arrivent seulement pour les vidéos sorties après l’activation, et suivent tes filtres.');
+  if (rows.some(([ok]) => ok === false)) add(false, 'Pas encore prêt', 'Corrige la première ligne en ✗, puis relance le diagnostic.');
+  else add(true, 'Tout est prêt', 'Appuie sur « Envoyer un test ». Les vraies notifs arrivent seulement pour les vidéos sorties après l’activation, et suivent tes filtres.');
 }
 
 /* ---------- Tutoriels ---------- */
