@@ -15,7 +15,7 @@
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 // Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
-const VERSION = 7;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 8;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
@@ -149,16 +149,35 @@ export function parseFeed(xml) {
   }
   return { title: tag(parts[0], 'title'), videos };
 }
+// Petite mémoire dans le worker : on ne redemande pas le même flux à YouTube plusieurs fois par minute,
+// et si YouTube répond « 429 » (trop de demandes), on renvoie la dernière version connue au lieu d'une erreur.
+export const MEM = new Map();
+async function getText(url, freshMs) {
+  const c = MEM.get(url);
+  if (c && Date.now() - c.t < freshMs) return { ok: true, text: c.text };
+  let r;
+  try { r = await fetch(url, { headers: HEADERS, cf: { cacheTtl: Math.round(freshMs / 1000), cacheEverything: true } }); }
+  catch (e) { if (c) return { ok: true, text: c.text, stale: true }; throw e; }
+  if (r.ok) {
+    const text = await r.text();
+    MEM.set(url, { t: Date.now(), text });
+    if (MEM.size > 3000) MEM.delete(MEM.keys().next().value);
+    return { ok: true, text };
+  }
+  if (c) return { ok: true, text: c.text, stale: true };
+  return { ok: false, status: r.status };
+}
 async function fetchFeed(id, withLives = true) {
-  const get = url => fetch(url + '&_=' + Date.now(), { headers: HEADERS });
   const [r, rl] = await Promise.all([
-    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`),
-    withLives ? get(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULV${id.slice(2)}`).catch(() => null) : null,
+    getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, 55000),
+    withLives ? getText(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULV${id.slice(2)}`, 15 * 60000).catch(() => null) : null,
   ]);
-  if (!r.ok) throw new Error('YouTube a répondu ' + r.status);
-  const feed = parseFeed(await r.text());
+  if (!r.ok) throw new Error(r.status === 429
+    ? 'YouTube limite les demandes pour le moment (429). Le site réessaiera tout seul ; règle la vérification sur 1 min ou plus.'
+    : 'YouTube a répondu ' + r.status);
+  const feed = parseFeed(r.text);
   if (rl && rl.ok) {
-    const lives = new Set(parseFeed(await rl.text()).videos.map(v => v.id));
+    const lives = new Set(parseFeed(rl.text).videos.map(v => v.id));
     for (const v of feed.videos) if (lives.has(v.id)) v.type = 'live';
   }
   return feed;
@@ -294,8 +313,13 @@ export async function runCron(env) {
     const prev = last[id];
     if (prev) {
       const known = new Set(prev);
+      // une vidéo n'est « nouvelle » que si elle est sortie APRÈS la plus récente déjà connue
+      // (sinon, une vieille vidéo qui réapparaît dans le flux déclencherait une fausse notif)
+      const knownDates = feed.videos.filter(v => known.has(v.id)).map(v => +new Date(v.date));
+      const newest = knownDates.length ? Math.max(...knownDates) : 0;
       for (const v of feed.videos) {
-        if (!known.has(v.id) && Date.now() - new Date(v.date) < 3 * 86400000) news.push({ ...v, ch: id, chTitle: feed.title });
+        const t = +new Date(v.date);
+        if (!known.has(v.id) && t > newest && Date.now() - t < 3 * 86400000) news.push({ ...v, ch: id, chTitle: feed.title });
       }
     }
     const merged = [...new Set([...ids, ...(prev || [])])].slice(0, 30);

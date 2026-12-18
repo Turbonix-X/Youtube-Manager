@@ -318,7 +318,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '18 déc. 2026, 17 h';
+const SITE_VERSION = '18 déc. 2026, 22 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -460,12 +460,19 @@ async function fetchChannel(ch){
 }
 function applyVideos(ch, list){
   const vids = list.map(v => ({...v, ch:ch.id})).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 10);
-  const known = new Set((S.videos[ch.id] || []).map(v => v.id));
+  const prev = S.videos[ch.id] || [];
+  const known = new Set(prev.map(v => v.id));
+  // date de la vidéo la plus récente déjà connue : seule une vidéo sortie APRÈS compte comme « nouvelle »
+  const newest = Math.max(ch.newest || 0, ...prev.map(v => +new Date(v.date) || 0));
   const fresh = [];
   for (const v of vids){
     if (!ch.init) S.seen[v.id] = 1;            // 1er chargement : rien n'est "nouveau"
-    else if (!known.has(v.id) && !S.seen[v.id]) fresh.push(v);
+    else if (!known.has(v.id) && !S.seen[v.id]){
+      if (+new Date(v.date) > newest) fresh.push(v);
+      else S.seen[v.id] = 1;                    // une vieille vidéo qui réapparaît dans le flux n'est pas nouvelle
+    }
   }
+  ch.newest = Math.max(newest, ...vids.map(v => +new Date(v.date) || 0));
   ch.init = true;
   S.videos[ch.id] = vids;
   return fresh;
@@ -1103,10 +1110,10 @@ async function runDiag(){
   let ping;
   try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
   catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
-  add((ping.v || 0) >= 7, 'Worker à jour', (ping.v || 0) >= 7 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  add((ping.v || 0) >= 8, 'Worker à jour', (ping.v || 0) >= 8 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
   if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
   const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
-  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 7 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 8 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
   if (isIOS) add(standalone, 'Site ouvert depuis l’icône de l’écran d’accueil', standalone ? '' : 'Sur iPhone, les notifications ne marchent que dans l’app installée.' + tuto('iphone'));
   if (!add(pushSupported, 'Notifications prises en charge par ce navigateur', pushSupported ? '' : 'Ce navigateur ne gère pas les notifications push.')) return;
   const perm = Notification.permission;
@@ -1386,13 +1393,9 @@ function renderChannels(){
              <button class="icon" data-act="catDel" data-id="${g.id}" title="Supprimer">✕</button>` : ''}</div>`;
     if (!list.length) h += `<p class="muted small gempty" style="padding:0 6px">Aucune chaîne ici pour l’instant.</p>`;
     for (const ch of list){
-      const vids = S.videos[ch.id] || [];
-      const last = vids[0];
-      const unseen = vids.filter(v => !S.seen[v.id]).length;
       h += `<div class="chrow" data-q="${esc(norm(ch.title + ' ' + (g ? g.name : '')))}"><img class="av" src="${esc(ch.thumb)}" alt="" loading="lazy">
         <div class="chinfo"><button class="by chname" style="font-weight:700;opacity:1" data-act="chan" data-id="${esc(ch.id)}">${esc(ch.title)}</button>
-        ${unseen ? ` <span class="pill">${unseen} nouv.</span>` : ''}
-        <div class="muted small">${last ? 'Dernière : ' + esc(last.title) + ' · ' + ago(last.date) : '—'}</div></div>
+        ${hasF(S.filters.chans[ch.id]) ? '<div class="muted small">Filtre actif</div>' : ''}</div>
         <div class="ctrls">
           <button class="icon ${hasF(S.filters.chans[ch.id]) ? 'fon' : ''}" data-act="fOpen" data-kind="chan" data-id="${ch.id}" title="Filtres de ce youtubeur" aria-label="Filtres de ce youtubeur">${FUNNEL}</button>
           <button class="icon ${ch.fav ? 'fav' : ''}" data-act="fav" data-id="${ch.id}" title="Favori">${ch.fav ? '★' : '☆'}</button>
@@ -1429,6 +1432,7 @@ function nextReset(tz){
   return new Date(now + 86400000);
 }
 const hhmm = d => d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+const pctOf = (used, max) => { const p = used / max * 100; return (p > 0 && p < 1 ? '< 1' : Math.round(p)) + ' %'; };
 function qbar(used, max){
   const pct = Math.min(100, Math.round(used / max * 100));
   return `<div class="qbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, used ? 1 : 0)}%;${pct >= 80 ? 'background:var(--signal)' : ''}"></i></div>`;
@@ -1439,9 +1443,9 @@ function renderQuotas(){
   const cron = S.workerUrl && S.push ? sinceUtc : 0;
   const wkTotal = u.wk + cron;
   return `<section class="card"><h2>Mes quotas du jour</h2>
-    <div class="qrow"><div class="qhead"><b>Clé API Google</b><span>${g.toLocaleString('fr-FR')} / 10 000 unités</span></div>${qbar(g, QUOTA_MAX)}
+    <div class="qrow"><div class="qhead"><b>Clé API Google</b><span>${g.toLocaleString('fr-FR')} / 10 000 unités (${pctOf(g, QUOTA_MAX)})</span></div>${qbar(g, QUOTA_MAX)}
       <p class="muted small">${S.apiKey ? 'Utilisée par les pages de chaînes et les stats des vidéos.' : 'Aucune clé enregistrée : rien n’est consommé.'} Remise à zéro à ${hhmm(nextReset('America/Los_Angeles'))}.</p></div>
-    <div class="qrow"><div class="qhead"><b>Worker Cloudflare</b><span>≈ ${wkTotal.toLocaleString('fr-FR')} / 100 000 requêtes</span></div>${qbar(wkTotal, 100000)}
+    <div class="qrow"><div class="qhead"><b>Worker Cloudflare</b><span>≈ ${wkTotal.toLocaleString('fr-FR')} / 100 000 requêtes (${pctOf(wkTotal, 100000)})</span></div>${qbar(wkTotal, 100000)}
       <p class="muted small">${u.wk.toLocaleString('fr-FR')} depuis cet appareil${cron ? `, plus environ ${cron.toLocaleString('fr-FR')} pour les notifications (une vérification par minute)` : ''}. Remise à zéro à ${hhmm(nextReset('UTC'))}.</p></div>
     <div class="qrow"><div class="qhead"><b>Filtre IA</b><span>${u.ai} appel${u.ai > 1 ? 's' : ''}</span></div>
       <p class="muted small">Chaque appel juge jusqu’à 10 vidéos. Cloudflare offre 10 000 « neurones » par jour ; le chiffre exact est dans ton tableau de bord Cloudflare → Workers AI.</p></div>
