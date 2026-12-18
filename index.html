@@ -845,7 +845,7 @@ const words = t => norm(t).split(',').map(w => w.trim()).filter(Boolean);
 function cleanFilter(f){
   if (!f) return null;
   const t = f.types || {};
-  const o = {types:{video:t.video !== false, short:t.short !== false, live:t.live !== false}, inc:(f.inc || '').trim(), exc:(f.exc || '').trim(), ai:(f.ai || '').trim()};
+  const o = {types:{video:t.video !== false, short:t.short !== false, live:t.live !== false}, inc:(f.inc || '').trim(), exc:(f.exc || '').trim(), excIn:['title', 'desc'].includes(f.excIn) ? f.excIn : 'both', ai:(f.ai || '').trim()};
   return (o.inc || o.exc || o.ai || !o.types.video || !o.types.short || !o.types.live) ? o : null;
 }
 const hasF = f => !!cleanFilter(f);
@@ -855,7 +855,9 @@ function levelOk(f, v){
   const text = norm(v.title + ' ' + (v.desc || ''));
   const inc = words(f.inc), exc = words(f.exc);
   if (inc.length && !inc.some(w => text.includes(w))) return false;
-  if (exc.some(w => text.includes(w))) return false;
+  // « Masquer si contient » : dans le titre, la description, ou les deux
+  const excText = f.excIn === 'title' ? norm(v.title) : f.excIn === 'desc' ? norm(v.desc || '') : text;
+  if (exc.some(w => excText.includes(w))) return false;
   return true;
 }
 function levelsFor(v){
@@ -925,7 +927,11 @@ function openFilter(kind, id){
     <input id="fInc" value="${esc(f.inc || '')}" placeholder="minecraft, survie" autocomplete="off" autocapitalize="off">
     <h3>Masquer si contient</h3>
     <input id="fExc" value="${esc(f.exc || '')}" placeholder="sponsor, réaction" autocomplete="off" autocapitalize="off">
-    <p class="muted small">Le site cherche dans le titre et la description de la vidéo. Sépare les mots par des virgules.</p>
+    <div class="muted small" style="margin:10px 0 6px">Chercher ces mots dans :</div>
+    <div class="types" role="radiogroup" aria-label="Où chercher les mots à masquer">
+      ${[['title', 'Titre'], ['desc', 'Description'], ['both', 'Les deux']].map(([k, l]) => `<label class="tchip"><input type="radio" name="fExcIn" value="${k}" ${(f.excIn || 'both') === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+    </div>
+    <p class="muted small">Sépare les mots par des virgules. « Doit contenir » cherche toujours dans le titre et la description.</p>
     <h3>Filtre IA</h3>
     <textarea id="fAi" rows="3" placeholder="Ex : seulement les vidéos de survie, pas les réactions ni les annonces">${esc(f.ai || '')}</textarea>
     <p class="muted small">L’IA ne trie que les vidéos qui passent déjà les filtres de mots, pour économiser.${aiOff ? ' <span style="color:var(--signal)">L’IA n’est pas encore activée sur ton worker (voir Réglages → Filtres).</span>' : ''}</p>
@@ -944,7 +950,7 @@ function markSeen(id){
 function saveFilter(clear){
   const f = clear ? null : cleanFilter({
     types:Object.fromEntries(TYPES.map(([k]) => [k, $('#ft_' + k).checked])),
-    inc:$('#fInc').value, exc:$('#fExc').value, ai:$('#fAi').value,
+    inc:$('#fInc').value, exc:$('#fExc').value, excIn:document.querySelector('input[name=fExcIn]:checked')?.value || 'both', ai:$('#fAi').value,
   });
   fSet(fTarget, f); save(); closeSheet(); render(); syncPush(); runAI();
   toast(f ? 'Filtre enregistré' : 'Filtre effacé');

@@ -285,13 +285,13 @@ export async function runCron(env) {
 
 /* ---------- Filtres (mots-clés, types, IA) ---------- */
 // Même logique que dans le site : un filtre global, un par catégorie, un par chaîne.
-// Chaque filtre : { types:{video,short,live}, inc:'mots, séparés', exc:'mots', ai:'phrase' }
+// Chaque filtre : { types:{video,short,live}, inc:'mots, séparés', exc:'mots', excIn:'title'|'desc'|'both', ai:'phrase' }
 function cleanFilter(f) {
   if (!f || typeof f !== 'object') return null;
   const t = f.types || {};
   const o = {
     types: { video: t.video !== false, short: t.short !== false, live: t.live !== false },
-    inc: String(f.inc || '').slice(0, 300), exc: String(f.exc || '').slice(0, 300), ai: String(f.ai || '').slice(0, 300),
+    inc: String(f.inc || '').slice(0, 300), exc: String(f.exc || '').slice(0, 300), excIn: ['title', 'desc'].includes(f.excIn) ? f.excIn : 'both', ai: String(f.ai || '').slice(0, 300),
   };
   return (o.inc || o.exc || o.ai || !o.types.video || !o.types.short || !o.types.live) ? o : null;
 }
@@ -314,7 +314,9 @@ export function levelOk(f, v) {
   const text = norm(v.title + ' ' + (v.desc || ''));
   const inc = words(f.inc), exc = words(f.exc);
   if (inc.length && !inc.some(w => text.includes(w))) return false;
-  if (exc.some(w => text.includes(w))) return false;
+  // « Masquer si contient » : dans le titre, la description, ou les deux
+  const excText = f.excIn === 'title' ? norm(v.title) : f.excIn === 'desc' ? norm(v.desc || '') : text;
+  if (exc.some(w => excText.includes(w))) return false;
   return true;
 }
 const levelsFor = (F, v) => F ? [F.global, F.cats?.[F.chanCat?.[v.ch]], F.chans?.[v.ch]].filter(Boolean) : [];
