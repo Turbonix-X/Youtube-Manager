@@ -318,7 +318,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '18 déc. 2026, 15 h';
+const SITE_VERSION = '18 déc. 2026, 17 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -347,7 +347,8 @@ function save(){
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Math.random().toString(36).slice(2, 10);
-const ytUrl = id => 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+// un Short s'ouvre dans la page Shorts de YouTube, une vidéo dans le lecteur normal
+const ytUrl = (id, type) => (type === 'short' ? 'https://www.youtube.com/shorts/' : 'https://www.youtube.com/watch?v=') + encodeURIComponent(id);
 
 function toast(msg){
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -527,7 +528,7 @@ function notify(list){
   const name = id => S.channels.find(c => c.id === id)?.title || '';
   if (list.length === 1){
     const v = list[0];
-    showNotif(name(v.ch) + ' a publié une vidéo', v.title, v.thumb, ytUrl(v.id));
+    showNotif(name(v.ch) + ' a publié une vidéo', v.title, v.thumb, ytUrl(v.id, v.type));
   } else {
     showNotif(list.length + ' nouvelles vidéos',
       list.slice(0, 3).map(v => name(v.ch) + ' : ' + v.title).join('\n'), '', location.href);
@@ -633,8 +634,8 @@ function videoCard(v, chTitle, mode){
   const saved = inAnyList(v.id);
   const btn = '';
   return `<article class="video ${isNew ? 'new' : ''}${hid ? ' hid' : ''}${fresh ? ' enter' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><div class="vlink">
-    <a class="thumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
-    <div class="info"><a class="vt" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
+    <a class="thumb" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
+    <div class="info"><a class="vt" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
     <button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></button>
     <div class="when"><time data-t="${esc(v.date)}">${ago(v.date)}</time>${vtype}</div>
     ${isNew ? `<button class="seenbtn" data-act="seen" data-id="${esc(v.id)}" aria-label="Marquer comme vue">✓ Vu</button>` : ''}</div></div>${btn}</article>`;
@@ -673,7 +674,7 @@ function paintVideoSheet(){
   $('#sheet').innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Vidéo">
     <div class="shead"><span class="muted small">${v.type === 'short' ? 'Short' : v.type === 'live' ? 'Live' : 'Vidéo'}${v.date ? `, <time data-t="${esc(v.date)}">${ago(v.date)}</time>` : ''}</span>
       <button class="icon" data-act="sheetClose" aria-label="Fermer">✕</button></div>
-    <a class="dthumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${hq}" alt=""></a>
+    <a class="dthumb" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${hq}" alt=""></a>
     <h2 class="dtitle">${esc(v.title)}</h2>
     ${v.ch ? `<button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="">` : ''}<span>${esc(ch?.title || v.chTitle || 'Voir la chaîne')}</span></button>` : ''}
     <div class="dstats">
@@ -682,7 +683,7 @@ function paintVideoSheet(){
       <div><b>${v.dislikes == null ? '–' : fmtN(v.dislikes)}</b><span>dislikes (estim.)</span></div>
     </div>
     ${v.statsNote ? `<p class="muted small">${esc(v.statsNote)}</p>` : ''}
-    <a class="btnlink" style="width:100%" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">▶ Regarder sur YouTube</a>
+    <a class="btnlink" style="width:100%" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">▶ Regarder sur YouTube</a>
     ${v.desc ? `<details style="margin-top:16px"><summary>Description</summary><div class="desc">${esc(v.desc)}</div></details>` : ''}
     <p class="muted small" style="margin-top:14px">Les dislikes sont une estimation de l’extension Return YouTube Dislike : YouTube ne les montre plus.</p>
   </div>`;
@@ -1102,10 +1103,10 @@ async function runDiag(){
   let ping;
   try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
   catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
-  add((ping.v || 0) >= 6, 'Worker à jour', (ping.v || 0) >= 6 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  add((ping.v || 0) >= 7, 'Worker à jour', (ping.v || 0) >= 7 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
   if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
   const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
-  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 6 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 7 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
   if (isIOS) add(standalone, 'Site ouvert depuis l’icône de l’écran d’accueil', standalone ? '' : 'Sur iPhone, les notifications ne marchent que dans l’app installée.' + tuto('iphone'));
   if (!add(pushSupported, 'Notifications prises en charge par ce navigateur', pushSupported ? '' : 'Ce navigateur ne gère pas les notifications push.')) return;
   const perm = Notification.permission;

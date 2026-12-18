@@ -15,7 +15,7 @@
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 // Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
-const VERSION = 6;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 7;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
@@ -316,7 +316,7 @@ export async function runCron(env) {
     const mine = await applyFilters(env, sub.filters, news.filter(v => sub.channels.includes(v.ch)), aiBudget);
     if (!mine.length || budget <= 0) continue;
     const msgs = mine.length <= 3
-      ? mine.map(v => ({ title: v.chTitle + ' a publié', body: v.title, url: 'https://www.youtube.com/watch?v=' + v.id, icon: v.thumb, tag: v.id }))
+      ? mine.map(v => ({ title: v.chTitle + ' a publié', body: v.title, url: (v.type === 'short' ? 'https://www.youtube.com/shorts/' : 'https://www.youtube.com/watch?v=') + v.id, icon: v.thumb, tag: v.id }))
       : [{ title: mine.length + ' nouvelles vidéos', body: mine.slice(0, 4).map(v => v.chTitle + ' : ' + v.title).join('\n'), url: sub.site, tag: 'groupe' }];
     for (const m of msgs) {
       if (budget-- <= 0) break;
