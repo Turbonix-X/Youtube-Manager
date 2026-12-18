@@ -5,7 +5,7 @@ _Projet personnel, non affilié à YouTube ni à Google._
 Les nouvelles vidéos de tes chaînes YouTube préférées, rangées comme tu veux.
 
 - **Nouveautés** : les vidéos qui viennent de sortir, filtrables par catégorie ou favoris
-- **À voir** : bouton ＋ pour garder une vidéo dans ta liste « à regarder plus tard » du site
+- **Pages de chaînes** : bannière, abonnés, toutes les vidéos, tri par date ou popularité
 - **Notifications push**, même site fermé (via un Cloudflare Worker)
 
 ## Fichiers

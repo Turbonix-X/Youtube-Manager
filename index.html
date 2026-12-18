@@ -194,7 +194,7 @@ main{max-width:980px;margin:0 auto;padding:16px 14px 80px;animation:fadeIn .25s 
 .badge{position:absolute;top:7px;left:7px;display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.78);backdrop-filter:blur(6px);color:#fff;font-size:11px;font-weight:700;padding:3px 8px 3px 7px;border-radius:999px}
 .badge i{width:7px;height:7px;border-radius:50%;background:var(--signal);box-shadow:0 0 0 0 rgba(242,59,59,.7);animation:live 1.8s infinite}
 @keyframes live{70%{box-shadow:0 0 0 7px rgba(242,59,59,0)}100%{box-shadow:0 0 0 0 rgba(242,59,59,0)}}
-.info{min-width:0;padding:2px 38px 0 0;display:flex;flex-direction:column;gap:6px}
+.info{min-width:0;padding:2px 0 0 0;display:flex;flex-direction:column;gap:6px}
 .vt{font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .by{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--craie);opacity:.85;min-width:0}
 .by img{width:20px;height:20px;border-radius:50%;flex:none;background:var(--brume)}
@@ -223,7 +223,7 @@ main{max-width:980px;margin:0 auto;padding:16px 14px 80px;animation:fadeIn .25s 
   .addbtn{top:16px;right:16px;bottom:auto;background:rgba(0,0,0,.7);backdrop-filter:blur(8px)}
   .day{font-size:20px}
 }
-@media (max-width:520px){.top{gap:7px;padding:10px 12px 6px}#searchBtn,#themeBtn,#refBtn{width:34px!important;height:34px!important}h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}.tag{font-size:11.5px}.thumb{width:132px}.vt{font-size:14px}}
+@media (max-width:520px){.top{gap:7px;padding:10px 12px 6px}#searchBtn,#themeBtn,#refBtn{width:34px!important;height:34px!important}h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:58vw}.tag{font-size:11.5px}.thumb{width:132px}.vt{font-size:14px}}
 
 /* --- divers --- */
 .muted{color:var(--muted)}
@@ -274,7 +274,6 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
         <circle cx="17" cy="17" r="3" fill="var(--signal)"/></svg></div>
       <div><h1>YouTube Subscription Tracker</h1><div class="tag" id="tagline"></div></div>
     </div>
-    <button id="searchBtn" data-act="openSearch" title="Rechercher sur YouTube" aria-label="Rechercher sur YouTube" style="width:38px;height:38px;border-radius:9px;display:grid;place-items:center;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
     <button id="themeBtn" data-act="theme" title="Changer de thème" aria-label="Changer de thème"><span id="themeIcon" style="display:inline-grid"></span></button>
     <button id="refBtn" data-act="refresh" title="Vérifier maintenant" aria-label="Vérifier maintenant"><span id="refIcon" style="display:inline-grid"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></span></button>
   </div>
@@ -594,9 +593,7 @@ function videoCard(v, chTitle, mode){
   const fresh = !shown.has(mode + v.id); shown.add(mode + v.id);
   const pop = popId === v.id ? ' pop' : '';
   const saved = inAnyList(v.id);
-  const btn = mode === 'later'
-    ? `<button class="addbtn" data-act="unlist" data-id="${esc(v.id)}" title="Retirer de la liste" aria-label="Retirer de la liste">✕</button>`
-    : `<button class="addbtn ${saved ? 'on' : ''}${pop}" data-act="vOpen" data-id="${esc(v.id)}" title="Détails et listes" aria-label="Détails et listes">${saved ? '✓' : '＋'}</button>`;
+  const btn = '';
   return `<article class="video ${isNew ? 'new' : ''}${hid ? ' hid' : ''}${fresh ? ' enter' : ''}" style="--i:${fresh ? Math.min(enterIdx++, 12) : 0}"><div class="vlink">
     <a class="thumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
     <div class="info"><a class="vt" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
@@ -647,9 +644,6 @@ function paintVideoSheet(){
     </div>
     ${v.statsNote ? `<p class="muted small">${esc(v.statsNote)}</p>` : ''}
     <a class="btnlink" style="width:100%" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">▶ Regarder sur YouTube</a>
-    <h3>Ajouter à une liste</h3>
-    <div class="types">${allLists().map(l => `<label class="tchip"><input type="checkbox" data-list="${esc(l.id)}" ${inList(l.id, v.id) ? 'checked' : ''}><span>${esc(l.name)}</span></label>`).join('')}
-      <button data-act="newListSheet">＋ Nouvelle liste</button></div>
     ${v.desc ? `<details style="margin-top:16px"><summary>Description</summary><div class="desc">${esc(v.desc)}</div></details>` : ''}
     <p class="muted small" style="margin-top:14px">Les dislikes sont une estimation de l’extension Return YouTube Dislike : YouTube ne les montre plus.</p>
   </div>`;
@@ -761,9 +755,9 @@ function browseCard(v, showCh){
     ${showCh ? `<div class="by"><span>${esc(v.chTitle)}</span></div>` : ''}
     <div class="when">${v.date ? ago(v.date) : ''}</div>
     ${v.views != null || v.likes != null ? `<div class="bstats">${v.views != null ? `<span class="stat">${EYE}${fmtN(v.views)} vues</span>` : ''}${v.likes != null ? `<span class="stat">${THUMB}${fmtN(v.likes)}</span>` : ''}</div>` : ''}</div></button>
-    ${inAnyList(v.id) ? '<span class="addbtn on" style="pointer-events:none" aria-hidden="true">✓</span>' : ''}</article>`;
+</article>`;
 }
-const keyNeeded = () => empty('🔑', 'Clé API Google nécessaire', 'Les pages de chaînes, la recherche, les vues et les likes utilisent ta clé API Google gratuite.', 'settings', 'Ajouter ma clé');
+const keyNeeded = () => empty('🔑', 'Clé API Google nécessaire', 'Les pages de chaînes complètes, les vues et les likes utilisent ta clé API Google gratuite.', 'settings', 'Ajouter ma clé');
 function renderView(){
   const V = view;
   let h = `<button class="back" data-act="back">← Retour</button>`;
@@ -1018,7 +1012,7 @@ function paintHeader(){
   const n = unseenCount();
   document.title = (n ? `(${n}) ` : '') + 'YouTube Subscription Tracker';
   const cnt = (k, v, cls) => { const b = lastCounts[k] !== undefined && lastCounts[k] !== v; lastCounts[k] = v; return v ? `<span class="count ${cls}${b ? ' bump' : ''}">${v}</span>` : ''; };
-  $('#tabs').innerHTML = [['feed', 'Nouveautés' + cnt('n', n, '')], ['later', 'Listes' + cnt('l', S.later.length, 'soft')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
+  $('#tabs').innerHTML = [['feed', 'Nouveautés' + cnt('n', n, '')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
     .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
   $('#tagline').textContent = !ready() ? 'À configurer' : S.channels.length ? `${S.channels.length} chaîne${S.channels.length > 1 ? 's' : ''} sous surveillance` : 'Aucune chaîne suivie';
   const lc = $('#lastChk'); if (lc) lc.textContent = 'Dernière vérification ' + (S.lastCheck ? ago(S.lastCheck) : ': jamais');
@@ -1152,8 +1146,8 @@ function renderSettings(){
       <li>Clique sur <b>Edit code</b>, efface tout et colle le code de <a href="https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js" target="_blank" rel="noopener">worker.js</a> → <b>Deploy</b>.</li>
       <li>Copie l’adresse du worker (genre https://mon-fil.tonpseudo.workers.dev) et colle-la ici.</li>
     </ol></details></section>
-  <details class="card" ${S.apiKey ? '' : 'open'}><summary>Clé API Google : pages de chaînes, recherche, vues et likes ${S.apiKey ? '<span class="ok">✓</span>' : ''}</summary><div style="margin-top:12px">
-    <p class="muted small">Gratuite, avec 10 000 unités par jour. Ouvrir une page de chaîne coûte environ 3 unités, une recherche 100. Les nouvelles vidéos passent par ton worker et ne coûtent rien.</p>
+  <details class="card" ${S.apiKey ? '' : 'open'}><summary>Clé API Google : pages de chaînes complètes, vues et likes ${S.apiKey ? '<span class="ok">✓</span>' : ''}</summary><div style="margin-top:12px">
+    <p class="muted small">Gratuite, avec 10 000 unités par jour. Ouvrir une page de chaîne coûte environ 3 unités, trier une grande chaîne quelques dizaines. Les nouvelles vidéos passent par ton worker et ne coûtent rien.</p>
     <div class="row"><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
     <button data-act="saveKey">Enregistrer</button></div>
     <p class="muted small">La clé reste uniquement dans ton navigateur.</p>
@@ -1196,7 +1190,7 @@ function renderSettings(){
     </select></div></section>
   <section class="card"><h2>Sauvegarde</h2>
     <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
-    <p class="muted small">Pour retrouver tes chaînes, catégories et ta liste « À voir » sur un autre appareil (la clé API n’est pas incluse).</p>
+    <p class="muted small">Pour retrouver tes chaînes, catégories et filtres sur un autre appareil (la clé API n’est pas incluse).</p>
     <button class="danger" data-act="reset">Tout effacer</button></section>`;
 }
 
@@ -1240,8 +1234,6 @@ document.addEventListener('click', async e => {
     case 'chanMore': if (view?.kind === 'chan'){ view.show += 24; if (S.apiKey && view.sort === 'new' && view.all.length < view.show && !view.done) loadChannel(false); else render(); } break;
     case 'follow': followChannel(); break;
     case 'back': goBack(); break;
-    case 'openSearch': openSearch(); break;
-    case 'searchMore': doSearch(true); break;
     case 'applyNew': $('#newPill').hidden = true; render(); scrollTo({top:0, behavior:'smooth'}); break;
     case 'pushOn':
       el.disabled = true; el.textContent = '…';
