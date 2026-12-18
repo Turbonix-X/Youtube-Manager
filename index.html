@@ -134,6 +134,7 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .ctools{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 14px}
 .sortsel{display:flex;align-items:center;gap:8px}
 .sortsel select{padding:7px 10px}
+.chrow[hidden],.group[hidden]{display:none!important}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -1040,6 +1041,7 @@ function render(bg){
   enterIdx = 0;
   main.innerHTML = view ? renderView() : tab === 'feed' ? renderFeed() : tab === 'later' ? renderLater() : tab === 'channels' ? renderChannels() : renderSettings();
   popId = null;
+  if (!view && tab === 'channels') applyChSearch();
   moveInd();
 }
 
@@ -1086,8 +1088,25 @@ function renderFeed(){
   return h;
 }
 
+let chQuery = '';
+// Recherche dans TES chaînes : tout se passe sur ton appareil, aucun quota utilisé
+function applyChSearch(){
+  const q = norm(chQuery.trim());
+  let shown = 0;
+  document.querySelectorAll('#main .chrow').forEach(row => {
+    const ok = !q || row.dataset.q.includes(q);
+    row.hidden = !ok; if (ok) shown++;
+  });
+  document.querySelectorAll('#main .group').forEach(g => {
+    g.hidden = !!q && !g.querySelector('.chrow:not([hidden])');
+    g.querySelectorAll('.gempty').forEach(p => p.hidden = !!q);
+  });
+  const nr = $('#chNoRes'); if (nr) nr.hidden = !q || shown > 0;
+}
 function renderChannels(){
-  let h = `<section class="card"><h2>Ajouter une chaîne</h2>
+  let h = S.channels.length ? `<div class="searchbar"><input id="chSearch" type="search" value="${esc(chQuery)}" placeholder="Rechercher dans mes ${S.channels.length} chaîne${S.channels.length > 1 ? 's' : ''}" autocomplete="off" autocapitalize="off" aria-label="Rechercher dans mes chaînes"></div>
+    <p id="chNoRes" class="muted center" hidden>Aucune de tes chaînes ne correspond.</p>` : '';
+  h += `<section class="card"><h2>Ajouter une chaîne</h2>
     <form id="addForm" class="row"><input id="chInput" placeholder="@nom ou lien de la chaîne" autocomplete="off" autocapitalize="off">
     <select id="chCat">${catOpts('')}</select><button class="primary" id="addBtn">Ajouter</button></form>
     <p class="muted small">Exemples : @LEGO ou https://www.youtube.com/@Minecraft</p></section>
@@ -1097,18 +1116,18 @@ function renderChannels(){
   groups.forEach((g, gi) => {
     const list = S.channels.filter(ch => (ch.cat || '') === (g ? g.id : ''));
     if (!g && !list.length) return;
-    h += `<div class="group"><div class="ghead"><strong>${g ? esc(g.name) : 'Sans catégorie'} <span class="muted small">(${list.length})</span></strong>
+    h += `<div class="group" data-group><div class="ghead"><strong>${g ? esc(g.name) : 'Sans catégorie'} <span class="muted small">(${list.length})</span></strong>
       ${g ? `<button class="icon ${hasF(S.filters.cats[g.id]) ? 'fon' : ''}" data-act="fOpen" data-kind="cat" data-id="${g.id}" title="Filtres de la catégorie" aria-label="Filtres de la catégorie">${FUNNEL}</button>
              <button class="icon" data-act="catUp" data-id="${g.id}" title="Monter">↑</button>
              <button class="icon" data-act="catDown" data-id="${g.id}" title="Descendre">↓</button>
              <button class="icon" data-act="catRename" data-id="${g.id}" title="Renommer">✎</button>
              <button class="icon" data-act="catDel" data-id="${g.id}" title="Supprimer">✕</button>` : ''}</div>`;
-    if (!list.length) h += `<p class="muted small" style="padding:0 6px">Aucune chaîne ici pour l’instant.</p>`;
+    if (!list.length) h += `<p class="muted small gempty" style="padding:0 6px">Aucune chaîne ici pour l’instant.</p>`;
     for (const ch of list){
       const vids = S.videos[ch.id] || [];
       const last = vids[0];
       const unseen = vids.filter(v => !S.seen[v.id]).length;
-      h += `<div class="chrow"><img class="av" src="${esc(ch.thumb)}" alt="" loading="lazy">
+      h += `<div class="chrow" data-q="${esc(norm(ch.title + ' ' + (g ? g.name : '')))}"><img class="av" src="${esc(ch.thumb)}" alt="" loading="lazy">
         <div class="chinfo"><button class="by chname" style="font-weight:700;opacity:1" data-act="chan" data-id="${esc(ch.id)}">${esc(ch.title)}</button>
         ${unseen ? ` <span class="pill">${unseen} nouv.</span>` : ''}
         <div class="muted small">${last ? 'Dernière : ' + esc(last.title) + ' · ' + ago(last.date) : '—'}</div></div>
@@ -1318,6 +1337,9 @@ document.addEventListener('click', async e => {
   }
 });
 
+document.addEventListener('input', e => {
+  if (e.target.id === 'chSearch'){ chQuery = e.target.value; applyChSearch(); }
+});
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.act === 'chanSort' && view?.kind === 'chan'){ view.sort = el.value; view.show = 24; if (S.apiKey && el.value !== 'new' && !view.done) loadChannel(false); else render(); return; }
