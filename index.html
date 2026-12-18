@@ -135,6 +135,22 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .sortsel{display:flex;align-items:center;gap:8px}
 .sortsel select{padding:7px 10px}
 .chrow[hidden],.group[hidden]{display:none!important}
+.qrow{padding:10px 0;border-top:1px solid var(--ligne)}
+.qrow:first-of-type{border-top:none;padding-top:0}
+.qhead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px}
+.qhead span{color:var(--muted);font-variant-numeric:tabular-nums}
+.qbar{height:8px;border-radius:99px;background:var(--brume);overflow:hidden;margin:8px 0 4px}
+.qbar i{display:block;height:100%;background:var(--menthe);border-radius:99px;transition:width .6s var(--ease)}
+.qrow p{margin:4px 0 0}
+.tutobtn{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;padding:16px;margin-top:6px;border:1px solid var(--ligne);background:var(--ardoise);font-size:16px}
+.tuto summary{display:flex;flex-direction:column;gap:3px;color:var(--craie);list-style:none}
+.tuto summary::-webkit-details-marker{display:none}
+.tuto summary b:after{content:" ＋";color:var(--signal)}
+.tuto[open] summary b:after{content:" −"}
+.tuto .tbody{margin-top:10px}
+.tuto ol{margin:6px 0 10px}
+.tuto code{background:var(--brume);padding:1px 5px;border-radius:5px;font-size:13px}
+.tuto a{color:var(--signal)}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -290,7 +306,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -341,7 +357,10 @@ function hoursLeft(sec){ // combien d'heures le quota tient avec ce rythme
 }
 
 /* ---------- Cloudflare Worker (flux RSS, sans quota) ---------- */
+const utcDay = () => new Date().toISOString().slice(0, 10);
+function usage(){ if (!S.usage || S.usage.day !== utcDay()) S.usage = {day:utcDay(), wk:0, ai:0}; return S.usage; }
 async function wk(params){
+  usage().wk++;
   const u = new URL(S.workerUrl);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   let r;
@@ -504,6 +523,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 function unb64u(s){ s = s.replace(/-/g, '+').replace(/_/g, '/'); s += '='.repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
 async function wkPost(action, body){
+  usage().wk++; if (action === 'ai') usage().ai++;
   if (!S.workerUrl) throw new Error('Configure d’abord ton worker');
   const u = new URL(S.workerUrl); u.searchParams.set(action, '1');
   let r;
@@ -762,6 +782,7 @@ const keyNeeded = () => empty('🔑', 'Clé API Google nécessaire', 'Les pages 
 function renderView(){
   const V = view;
   let h = `<button class="back" data-act="back">← Retour</button>`;
+  if (V.kind === 'tuto') return h + renderTutos(V.open);
   if (V.kind === 'chan'){
     const I = V.info || {}, followed = S.channels.some(c => c.id === V.id);
     const banner = I.banner ? I.banner + '=w1600-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj' : '';
@@ -955,6 +976,93 @@ function saveFilter(clear){
   });
   fSet(fTarget, f); save(); closeSheet(); render(); syncPush(); runAI();
   toast(f ? 'Filtre enregistré' : 'Filtre effacé');
+}
+
+
+/* ---------- Tutoriels ---------- */
+const LINK = (href, txt) => `<a href="${href}" target="_blank" rel="noopener">${txt}</a>`;
+const TUTOS = [
+  ['worker', 'Créer ton worker Cloudflare', 'Gratuit, environ 5 minutes. Le plus simple est de le faire sur ordinateur.', `<ol>
+    <li>Crée un compte gratuit sur ${LINK('https://dash.cloudflare.com/sign-up', 'dash.cloudflare.com')} et confirme l’e-mail reçu. Si Cloudflare te propose d’ajouter un site ou un domaine, ignore-le.</li>
+    <li>Menu de gauche : <b>Workers &amp; Pages</b> (parfois sous « Compute »).</li>
+    <li><b>Create application</b> → <b>Create Worker</b> (ou « Start with Hello World »).</li>
+    <li>Nomme-le <b>mon-fil</b> → <b>Deploy</b>.</li>
+    <li>Ouvre ${LINK('https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js', 'worker.js')}, sélectionne tout et copie.</li>
+    <li>Sur ton worker : <b>Edit code</b>, efface tout le code « Hello World », colle celui de worker.js → <b>Deploy</b>.</li>
+    <li>L’adresse de ton worker est affichée sur sa page, partie « Domains » (genre https://mon-fil.tonpseudo.workers.dev). Il n’y a pas de clé : c’est cette adresse qu’il te faut.</li>
+    <li>Pour tester, ouvre cette adresse avec <b>?ping</b> à la fin. Tu dois voir <code>{"ok":true,…}</code>.</li>
+    <li>Colle l’adresse dans Réglages → « Source des vidéos » → <b>Enregistrer</b>. Le site doit afficher « Worker connecté ✔ ».</li>
+  </ol>`],
+  ['update', 'Mettre à jour ton worker', 'À faire quand une nouvelle version du worker sort.', `<ol>
+    <li>Ouvre ${LINK('https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js', 'worker.js')}, sélectionne tout et copie.</li>
+    <li>Cloudflare → <b>Workers &amp; Pages</b> → ton worker <b>mon-fil</b> → <b>Edit code</b>.</li>
+    <li>Efface tout, colle le nouveau code → <b>Deploy</b>.</li>
+    <li>Tes réglages (KV, Cron, IA) et tes abonnements aux notifications restent en place.</li>
+  </ol>`],
+  ['notifs', 'Activer les notifications (même site fermé)', 'Le worker vérifie tes chaînes chaque minute et t’envoie une notification.', `<ol>
+    <li><b>Créer le stockage</b> : menu <b>Storage &amp; Databases</b> → <b>KV</b> → <b>Create</b>, nomme-le <b>monfil</b>.</li>
+    <li><b>Relier le stockage au worker</b> : <b>Workers &amp; Pages</b> → clique sur ton worker <b>mon-fil</b> (pas sur le KV) → onglet <b>Bindings</b> (ou <b>Settings</b> → partie Bindings) → <b>Add binding</b>.</li>
+    <li>Choisis <b>KV namespace</b> dans la liste, puis le bouton <b>Add binding</b> en bas à droite de la fenêtre. S’il n’apparaît pas, fais défiler l’intérieur de la fenêtre ou dézoome (Ctrl et −).</li>
+    <li>Variable name : <b>MONFIL</b> (en majuscules). Namespace : <b>monfil</b> → <b>Add binding</b>.</li>
+    <li><b>Vérifier chaque minute</b> : ton worker → <b>Settings</b> → <b>Trigger events</b> (ou Triggers) → <b>Add</b> → <b>Cron triggers</b>.</li>
+    <li>Laisse <b>Schedule</b>, « Execute Worker every » : <b>Minute(s)</b>, écris <b>1</b> dans la case → bouton bleu <b>Add</b>. Ça peut mettre quelques minutes à démarrer.</li>
+    <li>Vérifie : ouvre l’adresse du worker avec <b>?ping</b> à la fin. Tu dois voir <code>"push":true</code>.</li>
+    <li>Sur iPhone, installe d’abord le site sur l’écran d’accueil (tutoriel suivant).</li>
+    <li>Réglages → <b>Activer les notifications</b> → autorise. Puis <b>Envoyer un test</b>.</li>
+  </ol>`],
+  ['iphone', 'Installer le site sur l’iPhone', 'Obligatoire sur iPhone pour recevoir les notifications.', `<ol>
+    <li>Ouvre le site dans <b>Safari</b>.</li>
+    <li>Appuie sur le bouton <b>Partager</b> (le carré avec une flèche vers le haut).</li>
+    <li>Choisis <b>Sur l’écran d’accueil</b> → <b>Ajouter</b>. L’icône s’appelle « Sub Tracker ».</li>
+    <li>Ouvre toujours le site <b>depuis cette icône</b> : c’est là que les notifications marchent.</li>
+    <li>L’app de l’écran d’accueil ne partage pas ses données avec Safari. Ajoute tes chaînes depuis l’app, ou utilise Exporter / Importer.</li>
+    <li><b>Pour avoir la dernière version</b> : ferme complètement l’app (glisse-la vers le haut dans le sélecteur d’apps) et rouvre-la.</li>
+  </ol>`],
+  ['google', 'Obtenir ou retrouver ta clé API Google', 'Gratuite, 10 000 unités par jour.', `<p><b>Créer une clé</b></p><ol>
+    <li>Va sur ${LINK('https://console.cloud.google.com/', 'console.cloud.google.com')} et connecte-toi avec ton compte Google.</li>
+    <li>Crée un projet (par exemple « Sub Tracker »).</li>
+    <li>Menu ☰ → <b>API et services</b> → <b>Bibliothèque</b> → cherche <b>YouTube Data API v3</b> → <b>Activer</b>.</li>
+    <li><b>API et services</b> → <b>Identifiants</b> → <b>Créer des identifiants</b> → <b>Clé API</b>.</li>
+    <li>Copie la clé et colle-la dans Réglages → « Clé API Google » → <b>Enregistrer</b>.</li>
+  </ol><p><b>Retrouver une clé existante</b></p><ol>
+    <li>Sur console.cloud.google.com, vérifie en haut à gauche que c’est le bon projet.</li>
+    <li>Menu ☰ → <b>API et services</b> → <b>Identifiants</b>.</li>
+    <li>Dans « Clés API », clique sur ta clé → <b>Afficher la clé</b> → copie-la.</li>
+  </ol><p><b>Protéger ta clé (conseillé)</b></p><ol>
+    <li>Ouvre la clé → « Restrictions relatives aux applications » → <b>Sites Web</b> → ajoute <b>https://turbonix-x.github.io/*</b>.</li>
+    <li>« Restrictions relatives aux API » → limite-la à <b>YouTube Data API v3</b> → <b>Enregistrer</b>.</li>
+  </ol>`],
+  ['ai', 'Activer le filtre IA', 'Gratuit jusqu’à 10 000 « neurones » par jour.', `<ol>
+    <li>Vérifie que ton worker est à jour (tutoriel « Mettre à jour ton worker »).</li>
+    <li>Cloudflare → ton worker <b>mon-fil</b> → <b>Bindings</b> → <b>Add binding</b> → <b>Workers AI</b> → bouton <b>Add binding</b> en bas.</li>
+    <li>Variable name : <b>AI</b> (en majuscules) → <b>Add binding</b>.</li>
+    <li>Vérifie : l’adresse du worker avec <b>?ping</b> doit afficher <code>"ai":true</code>.</li>
+    <li>Sur le site : un entonnoir (filtre global, catégorie ou youtubeur) → case <b>Filtre IA</b> → décris en une phrase ce que tu veux voir → <b>Enregistrer</b>.</li>
+    <li>Pour économiser : les filtres de mots passent avant l’IA, et chaque vidéo n’est jugée qu’une seule fois.</li>
+  </ol>`],
+  ['use', 'Utiliser le tracker', 'Chaînes, catégories, filtres et pages de chaînes.', `<ol>
+    <li><b>Ajouter une chaîne</b> : onglet Chaînes → colle un @nom ou un lien YouTube → <b>Ajouter</b>.</li>
+    <li><b>Ranger</b> : crée des catégories, puis choisis la catégorie de chaque chaîne dans son menu. ↑ ↓ pour l’ordre, ☆ pour les favoris.</li>
+    <li><b>Chercher une de tes chaînes</b> : la barre en haut de l’onglet Chaînes (sans quota).</li>
+    <li><b>Filtrer</b> : l’entonnoir à côté d’une catégorie ou d’un youtubeur, ou Réglages → Filtres pour toutes les chaînes. Tu peux masquer les Vidéos, Shorts ou Lives, exiger ou interdire des mots (dans le titre, la description ou les deux) et ajouter un filtre IA.</li>
+    <li><b>Nouvelles vidéos</b> : quand il y en a, une bulle « ↑ Nouvelles vidéos » apparaît. Touche-la pour mettre à jour la page.</li>
+    <li><b>Page de chaîne</b> : touche le nom d’un youtubeur. Onglets Vidéos / Shorts / Lives, et menu <b>Trier</b>. Trier par date ancienne ou par popularité charge toutes ses vidéos (environ 2 unités Google par tranche de 50).</li>
+    <li><b>Regarder</b> : touche la miniature ou le titre d’une vidéo, ça ouvre YouTube.</li>
+  </ol>`],
+  ['backup', 'Sauvegarder et changer d’appareil', 'Pour retrouver ta liste sur un autre téléphone ou ordinateur.', `<ol>
+    <li>Réglages → <b>Exporter ma liste</b> : un fichier se télécharge.</li>
+    <li>Sur l’autre appareil : ouvre le site → Réglages → <b>Importer</b> → choisis ce fichier.</li>
+    <li>Recolle l’adresse de ton worker et ta clé Google : ils ne sont pas dans le fichier, pour ta sécurité.</li>
+    <li>Réactive les notifications sur le nouvel appareil.</li>
+  </ol>`],
+];
+function renderTutos(open){
+  return `<h2 class="day" style="margin-top:4px">Tutoriels</h2>
+    ${TUTOS.map(([id, title, sub, body]) => `<details class="card tuto" id="t-${id}" ${open === id ? 'open' : ''}><summary><b>${title}</b><span class="muted small">${sub}</span></summary><div class="tbody">${body}</div></details>`).join('')}`;
+}
+function openTuto(id){
+  pushView({kind:'tuto', open:id || ''});
+  if (id) requestAnimationFrame(() => document.getElementById('t-' + id)?.scrollIntoView({block:'start', behavior:'smooth'}));
 }
 
 /* ---------- Thème jour / nuit ---------- */
@@ -1158,43 +1266,56 @@ function quotaText(){
   return t + ' <span class="muted">Si le quota est presque vide, le site ralentit tout seul jusqu’au lendemain.</span>';
 }
 
+function nextReset(tz){
+  const now = Date.now();
+  for (let m = 1; m <= 1500; m++){
+    const t = new Date(now + m * 60000);
+    if (t.toLocaleTimeString('en-GB', {timeZone:tz, hour:'2-digit', minute:'2-digit', hourCycle:'h23'}) === '00:00') return t;
+  }
+  return new Date(now + 86400000);
+}
+const hhmm = d => d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+function qbar(used, max){
+  const pct = Math.min(100, Math.round(used / max * 100));
+  return `<div class="qbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, used ? 1 : 0)}%;${pct >= 80 ? 'background:var(--signal)' : ''}"></i></div>`;
+}
+function renderQuotas(){
+  const g = quotaUsed(), u = usage();
+  const sinceUtc = Math.floor((Date.now() - new Date(utcDay() + 'T00:00:00Z')) / 60000);
+  const cron = S.workerUrl && S.push ? sinceUtc : 0;
+  const wkTotal = u.wk + cron;
+  return `<section class="card"><h2>Mes quotas du jour</h2>
+    <div class="qrow"><div class="qhead"><b>Clé API Google</b><span>${g.toLocaleString('fr-FR')} / 10 000 unités</span></div>${qbar(g, QUOTA_MAX)}
+      <p class="muted small">${S.apiKey ? 'Utilisée par les pages de chaînes et les stats des vidéos.' : 'Aucune clé enregistrée : rien n’est consommé.'} Remise à zéro à ${hhmm(nextReset('America/Los_Angeles'))}.</p></div>
+    <div class="qrow"><div class="qhead"><b>Worker Cloudflare</b><span>≈ ${wkTotal.toLocaleString('fr-FR')} / 100 000 requêtes</span></div>${qbar(wkTotal, 100000)}
+      <p class="muted small">${u.wk.toLocaleString('fr-FR')} depuis cet appareil${cron ? `, plus environ ${cron.toLocaleString('fr-FR')} pour les notifications (une vérification par minute)` : ''}. Remise à zéro à ${hhmm(nextReset('UTC'))}.</p></div>
+    <div class="qrow"><div class="qhead"><b>Filtre IA</b><span>${u.ai} appel${u.ai > 1 ? 's' : ''}</span></div>
+      <p class="muted small">Chaque appel juge jusqu’à 10 vidéos. Cloudflare offre 10 000 « neurones » par jour ; le chiffre exact est dans ton tableau de bord Cloudflare → Workers AI.</p></div>
+    <div class="qrow"><div class="qhead"><b>Stockage des notifications</b><span>Très faible</span></div>
+      <p class="muted small">Le worker n’écrit que quand une vidéo sort ou quand tu changes tes chaînes ; la limite gratuite est de 1 000 écritures par jour.</p></div>
+    <p class="muted small">Ces chiffres sont comptés sur cet appareil. Si tu utilises le site sur plusieurs appareils, additionne-les.</p>
+  </section>`;
+}
 function renderSettings(){
   const notifSupported = 'Notification' in window && !isIOS;
+  const tl = (id, label) => `<button class="linkbtn" data-act="tuto" data-id="${id}">${label}</button>`;
   return `<section class="card"><h2>Source des vidéos : Cloudflare Worker</h2>
-    <p class="muted small">Recommandé : gratuit, sans clé Google et sans quota YouTube.</p>
+    <p class="muted small">Gratuit, sans clé Google et sans quota YouTube.</p>
     <div class="row"><input id="workerInput" value="${esc(S.workerUrl)}" placeholder="https://mon-fil.tonpseudo.workers.dev" autocomplete="off" autocapitalize="off">
     <button class="primary" data-act="saveWorker">Enregistrer</button></div>
-    <details ${ready() ? '' : 'open'}><summary>Comment créer ton worker (gratuit, 5 min)</summary><ol>
-      <li>Crée un compte gratuit sur <a href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener">dash.cloudflare.com</a>.</li>
-      <li>Menu <b>Workers &amp; Pages</b> → <b>Create application</b> → <b>Create Worker</b> (ou « Start with Hello World »).</li>
-      <li>Nomme-le <b>mon-fil</b> → <b>Deploy</b>.</li>
-      <li>Clique sur <b>Edit code</b>, efface tout et colle le code de <a href="https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js" target="_blank" rel="noopener">worker.js</a> → <b>Deploy</b>.</li>
-      <li>Copie l’adresse du worker (genre https://mon-fil.tonpseudo.workers.dev) et colle-la ici.</li>
-    </ol></details></section>
-  <details class="card" ${S.apiKey ? '' : 'open'}><summary>Clé API Google : pages de chaînes complètes, vues et likes ${S.apiKey ? '<span class="ok">✓</span>' : ''}</summary><div style="margin-top:12px">
-    <p class="muted small">Gratuite, avec 10 000 unités par jour. Ouvrir une page de chaîne coûte environ 3 unités, trier une grande chaîne quelques dizaines. Les nouvelles vidéos passent par ton worker et ne coûtent rien.</p>
+    ${tl('worker', 'Tutoriel : créer ton worker')}</section>
+  <section class="card"><h2>Clé API Google ${S.apiKey ? '<span class="ok small">✓ enregistrée</span>' : ''}</h2>
+    <p class="muted small">Pour les pages de chaînes complètes (bannière, abonnés, toutes les vidéos) et les vues et likes. Elle reste uniquement dans ton navigateur.</p>
     <div class="row"><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
     <button data-act="saveKey">Enregistrer</button></div>
-    <p class="muted small">La clé reste uniquement dans ton navigateur.</p>
-    <details ${S.apiKey ? '' : 'open'}><summary>Comment obtenir ta clé (gratuit, 5 min)</summary><ol>
-      <li>Va sur <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> et connecte-toi avec ton compte Google.</li>
-      <li>Crée un nouveau projet (par exemple « Sub Tracker »).</li>
-      <li>Menu « API et services » → « Bibliothèque » → cherche <b>YouTube Data API v3</b> → « Activer ».</li>
-      <li>« API et services » → « Identifiants » → « Créer des identifiants » → « Clé API ».</li>
-      <li>Copie la clé et colle-la ici.</li>
-      <li>Conseillé : ouvre la clé → « Restrictions relatives aux applications » → « Sites Web », et ajoute l’adresse de ton site (ex : https://tonpseudo.github.io/*). Puis limite-la à « YouTube Data API v3 ».</li>
-    </ol></details></div></details>
+    ${tl('google', 'Tutoriel : obtenir ou retrouver ta clé')}</section>
+  ${renderQuotas()}
   <section class="card"><h2>Notifications (même site fermé)</h2>
     ${S.push
       ? `<p class="ok">🔔 Activées sur cet appareil</p><div class="row"><button data-act="pushTest">Envoyer un test</button><button data-act="pushOff">Désactiver</button></div>`
       : `<button class="primary" data-act="pushOn">🔔 Activer les notifications</button>`}
-    ${isIOS && !standalone ? `<p class="small" style="color:var(--gold)">📱 Sur iPhone : appuie sur Partager → « Sur l’écran d’accueil », puis ouvre le tracker depuis l’icône avant d’activer.</p>` : ''}
-    <details><summary>À régler une fois dans Cloudflare</summary><ol>
-      <li>Menu <b>Storage &amp; Databases</b> → <b>KV</b> → <b>Create</b> : nomme-le <b>monfil</b>.</li>
-      <li>Ouvre ton worker → <b>Settings</b> → <b>Bindings</b> → <b>Add</b> → <b>KV namespace</b>. Variable name : <b>MONFIL</b>, choisis « monfil » → <b>Deploy</b>.</li>
-      <li>Toujours dans <b>Settings</b> → <b>Triggers</b> → <b>Cron Triggers</b> → <b>Add</b> → écris <b>* * * * *</b> (toutes les minutes) → <b>Deploy</b>. Ça peut mettre jusqu’à 15 min à démarrer.</li>
-      <li>Reviens ici et appuie sur « Activer les notifications ».</li>
-    </ol></details>
+    ${isIOS && !standalone ? `<p class="small" style="color:var(--gold)">📱 Sur iPhone, ajoute d’abord le site à l’écran d’accueil, puis ouvre-le depuis l’icône.</p>` : ''}
+    <div class="row" style="gap:14px">${tl('notifs', 'Tutoriel : activer les notifications')}${isIOS ? tl('iphone', 'Tutoriel : installer sur iPhone') : ''}</div>
     <h2 style="margin-top:18px">Rafraîchissement du site</h2>
     <div class="row"><span>Vérifier toutes les</span><select data-act="interval">
       ${[5, 15, 30, 60, 300, 900, 1800, 3600].map(t => `<option value="${t}" ${S.intervalSec === t ? 'selected' : ''}>${fmtInterval(t)}</option>`).join('')}
@@ -1204,11 +1325,7 @@ function renderSettings(){
   <section class="card"><h2>Filtres</h2>
     <p class="muted small">Le filtre global s’applique à toutes les chaînes, aux vidéos affichées comme aux notifications. Pour filtrer une catégorie ou un youtubeur, utilise l’entonnoir dans l’onglet Chaînes.</p>
     <div class="row"><button data-act="fOpen" data-kind="global" data-id="">Modifier le filtre global</button>${hasF(S.filters.global) ? '<span class="ok">✓ Actif</span>' : ''}</div>
-    <details><summary>Activer le filtre IA sur Cloudflare (une fois)</summary><ol>
-      <li>Recolle le nouveau <a href="https://raw.githubusercontent.com/Turbonix-X/Youtube-Manager/main/worker.js" target="_blank" rel="noopener">worker.js</a> dans ton worker (<b>Edit code</b> → <b>Deploy</b>).</li>
-      <li>Ouvre ton worker → <b>Bindings</b> → <b>Add binding</b> → <b>Workers AI</b>.</li>
-      <li>Variable name : <b>AI</b> → <b>Add binding</b>.</li>
-    </ol><p class="muted small">L’IA de Cloudflare est gratuite jusqu’à une limite chaque jour. Le site ne lui envoie que les vidéos qui passent tes filtres de mots, et ne juge chaque vidéo qu’une seule fois.</p></details></section>
+    ${tl('ai', 'Tutoriel : activer le filtre IA')}</section>
   <section class="card"><h2>Apparence</h2>
     <div class="row"><span>Thème</span><select data-act="themeSel">
       ${[['auto', 'Automatique (comme ton appareil)'], ['light', '☀️ Jour'], ['dark', '🌙 Nuit']].map(([v, l]) => `<option value="${v}" ${S.theme === v ? 'selected' : ''}>${l}</option>`).join('')}
@@ -1216,7 +1333,8 @@ function renderSettings(){
   <section class="card"><h2>Sauvegarde</h2>
     <div class="row"><button data-act="export">Exporter ma liste</button><button data-act="import">Importer</button></div>
     <p class="muted small">Pour retrouver tes chaînes, catégories et filtres sur un autre appareil (la clé API n’est pas incluse).</p>
-    <button class="danger" data-act="reset">Tout effacer</button></section>`;
+    <button class="danger" data-act="reset">Tout effacer</button></section>
+  <button class="tutobtn" data-act="tuto" data-id="">📘 Tutoriels<span class="muted small">Tous les guides pas à pas</span></button>`;
 }
 
 /* ---------- Actions ---------- */
@@ -1259,6 +1377,7 @@ document.addEventListener('click', async e => {
     case 'chanMore': if (view?.kind === 'chan'){ view.show += 24; if (S.apiKey && view.sort === 'new' && view.all.length < view.show && !view.done) loadChannel(false); else render(); } break;
     case 'follow': followChannel(); break;
     case 'back': goBack(); break;
+    case 'tuto': openTuto(id); break;
     case 'applyNew': $('#newPill').hidden = true; render(); scrollTo({top:0, behavior:'smooth'}); break;
     case 'pushOn':
       el.disabled = true; el.textContent = '…';
