@@ -153,6 +153,10 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .tuto a{color:var(--signal)}
 .synccode small{display:block;font-size:12px;font-weight:500;letter-spacing:0;color:var(--muted);margin-top:4px;word-break:break-all}
 .synccode{font-size:30px;font-weight:700;letter-spacing:.12em;text-align:center;padding:14px;margin:10px 0 12px;border:1px dashed var(--ligne);border-radius:12px;font-variant-numeric:tabular-nums;user-select:all}
+.seenbtn{align-self:flex-start;margin-top:2px;padding:5px 11px;font-size:13px;font-weight:600;border-radius:8px;background:var(--brume);color:var(--craie)}
+.seenbtn:hover{background:var(--signal);color:#fff;filter:none}
+.video.leaving{animation:leave .32s var(--ease) forwards;overflow:hidden}
+@keyframes leave{to{opacity:0;transform:translateX(40px);height:0;padding-top:0;padding-bottom:0;margin-bottom:-10px;border-width:0}}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -622,7 +626,8 @@ function videoCard(v, chTitle, mode){
     <a class="thumb" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
     <div class="info"><a class="vt" href="${ytUrl(v.id)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
     <button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></button>
-    <div class="when">${ago(v.date)}${vtype}</div></div></div>${btn}</article>`;
+    <div class="when">${ago(v.date)}${vtype}</div>
+    ${isNew ? `<button class="seenbtn" data-act="seen" data-id="${esc(v.id)}" aria-label="Marquer comme vue">✓ Vu</button>` : ''}</div></div>${btn}</article>`;
 }
 function renderLater(){
   if (!getList(curList)) curList = 'later';
@@ -1458,7 +1463,7 @@ function moveCat(id, dir){
 document.addEventListener('click', async e => {
   const vid = e.target.closest('[data-vid]');
   if (e.target === $('#sheet')){ closeSheet(); return; }
-  if (vid){ markSeen(vid.dataset.vid); return; }
+  if (vid) return;   // ouvrir une vidéo ne la retire plus des nouveautés : c'est le bouton « Vu » qui le fait
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT' || el.type === 'checkbox') return;
   const id = el.dataset.id;
   switch (el.dataset.act){
@@ -1482,6 +1487,23 @@ document.addEventListener('click', async e => {
     case 'follow': followChannel(); break;
     case 'back': goBack(); break;
     case 'tuto': openTuto(id); break;
+    case 'seen': {
+      S.seen[id] = 1; save();
+      const art = el.closest('.video');
+      if (S.onlyNew && art){
+        art.style.height = art.offsetHeight + 'px';
+        art.classList.add('leaving');
+        setTimeout(() => {
+          const list = art.parentElement; art.remove();
+          if (list && !list.querySelector('.video')){ const h = list.previousElementSibling; if (h?.classList.contains('day')) h.remove(); list.remove(); }
+          lastSig = feedSig(); paintHeader();
+          if (!$('#main .video')) render();
+        }, 320);
+      } else if (art){
+        art.classList.remove('new'); art.querySelector('.badge')?.remove(); el.remove();
+        lastSig = feedSig(); paintHeader();
+      }
+      break; }
     case 'syncNew':
       el.disabled = true; el.textContent = '…';
       try { await createSync(); toast('Code créé ✔'); } catch(err){ toast(err.message); }
