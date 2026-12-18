@@ -151,6 +151,8 @@ button.vlink.vbtn:active{transform:scale(.99)}
 .tuto ol{margin:6px 0 10px}
 .tuto code{background:var(--brume);padding:1px 5px;border-radius:5px;font-size:13px}
 .tuto a{color:var(--signal)}
+.synccode small{display:block;font-size:12px;font-weight:500;letter-spacing:0;color:var(--muted);margin-top:4px;word-break:break-all}
+.synccode{font-size:30px;font-weight:700;letter-spacing:.12em;text-align:center;padding:14px;margin:10px 0 12px;border:1px dashed var(--ligne);border-radius:12px;font-variant-numeric:tabular-nums;user-select:all}
 .foot2{margin-top:30px;text-align:center;font-size:12px;color:var(--muted);opacity:.8}
 .mark svg{width:100%;height:100%;display:block;overflow:visible}
 .mark .wave{fill:none;stroke:var(--signal);stroke-width:2.2;stroke-linecap:round;opacity:.45}
@@ -306,7 +308,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 <script>
 const KEY = 'monfil_v1';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -328,6 +330,7 @@ function load(){
 }
 function save(){
   try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){ toast("Impossible d'enregistrer"); }
+  if (S.sync?.code) scheduleSync();
 }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -979,6 +982,87 @@ function saveFilter(clear){
 }
 
 
+
+/* ---------- Synchro entre appareils (code à copier) ---------- */
+// Ce qui voyage d'un appareil à l'autre : tes chaînes, catégories, favoris, filtres, réglages et ta clé Google.
+function syncPayload(){
+  return {
+    channels:S.channels.map(({id, title, thumb, uploads, cat, fav}) => ({id, title, thumb, uploads, cat, fav})),
+    categories:S.categories, filters:S.filters, intervalSec:S.intervalSec, apiKey:S.apiKey,
+  };
+}
+let syncTimer2 = null, syncBusy = false, lastPushed = '';
+function scheduleSync(){
+  const json = JSON.stringify(syncPayload());
+  if (json === (S.sync.last || '') ) return;
+  clearTimeout(syncTimer2);
+  syncTimer2 = setTimeout(pushSync, 2500);
+}
+async function pushSync(){
+  if (!S.sync?.code || syncBusy) return;
+  const json = JSON.stringify(syncPayload());
+  if (json === S.sync.last) return;
+  syncBusy = true;
+  try {
+    const res = await wkPost('acctsave', {code:S.sync.code, data:JSON.parse(json)});
+    S.sync.updated = res.updated; S.sync.last = json;
+    localStorage.setItem(KEY, JSON.stringify(S));
+  } catch(e){ toast('Synchro : ' + e.message); }
+  syncBusy = false;
+}
+function applySync(data){
+  const old = Object.fromEntries(S.channels.map(c => [c.id, c]));
+  S.channels = (data.channels || []).map(c => ({...c, init:old[c.id]?.init || false}));
+  S.categories = data.categories || [];
+  S.filters = Object.assign({global:null, cats:{}, chans:{}}, data.filters || {});
+  if (data.intervalSec) S.intervalSec = data.intervalSec;
+  if (data.apiKey) S.apiKey = data.apiKey;
+  for (const id in S.videos) if (!S.channels.some(c => c.id === id)) delete S.videos[id];
+}
+async function pullSync(){
+  if (!S.sync?.code || !S.workerUrl || syncBusy) return;
+  try {
+    const acc = await wk({acctget:S.sync.code});
+    if (acc.updated > (S.sync.updated || 0)){
+      applySync(acc.data);
+      S.sync.updated = acc.updated; S.sync.last = JSON.stringify(syncPayload());
+      localStorage.setItem(KEY, JSON.stringify(S));
+      syncPush(); render(true); refreshAll();
+      if (tab !== 'feed' || view) toast('Synchronisé avec ton autre appareil');
+    }
+  } catch(e){}
+}
+const syncCodeText = () => S.sync ? `${S.sync.code}@${new URL(S.workerUrl).host}` : '';
+const syncLink = () => siteUrl() + '#sync=' + encodeURIComponent(syncCodeText());
+async function createSync(){
+  if (!S.workerUrl) throw new Error('Configure d’abord ton worker');
+  const data = syncPayload();
+  const res = await wkPost('acctnew', {data});
+  S.sync = {code:res.code, updated:res.updated, last:JSON.stringify(data)};
+  save();
+}
+async function joinSync(text){
+  text = decodeURIComponent(String(text || '').trim()).replace(/^.*#sync=/, '');
+  const m = text.match(/([A-Za-z0-9]{4})-?([A-Za-z0-9]{4})(?:@([\w.-]+\.[a-z]{2,}))?/);
+  if (!m) throw new Error('Code invalide. Il ressemble à ABCD-EFGH@mon-fil.pseudo.workers.dev');
+  const code = (m[1] + '-' + m[2]).toUpperCase();
+  const prevWorker = S.workerUrl;
+  if (m[3]) S.workerUrl = 'https://' + m[3];
+  if (!S.workerUrl) throw new Error('Il manque l’adresse du worker : colle le code complet (avec le @)');
+  try {
+    const acc = await wk({acctget:code});
+    applySync(acc.data);
+    S.sync = {code, updated:acc.updated, last:JSON.stringify(syncPayload())};
+    localStorage.setItem(KEY, JSON.stringify(S));
+  } catch(e){ S.workerUrl = prevWorker; throw e; }
+  syncPush(); refreshAll();
+}
+function stopSync(){ S.sync = null; save(); }
+async function copyText(t, msg){
+  try { await navigator.clipboard.writeText(t); toast(msg); }
+  catch(e){ prompt('Copie ce texte :', t); }
+}
+
 /* ---------- Tutoriels ---------- */
 const LINK = (href, txt) => `<a href="${href}" target="_blank" rel="noopener">${txt}</a>`;
 const TUTOS = [
@@ -1048,6 +1132,16 @@ const TUTOS = [
     <li><b>Nouvelles vidéos</b> : quand il y en a, une bulle « ↑ Nouvelles vidéos » apparaît. Touche-la pour mettre à jour la page.</li>
     <li><b>Page de chaîne</b> : touche le nom d’un youtubeur. Onglets Vidéos / Shorts / Lives, et menu <b>Trier</b>. Trier par date ancienne ou par popularité charge toutes ses vidéos (environ 2 unités Google par tranche de 50).</li>
     <li><b>Regarder</b> : touche la miniature ou le titre d’une vidéo, ça ouvre YouTube.</li>
+  </ol>`],
+  ['sync', 'Synchroniser tes appareils', 'Tes chaînes partout, sans rien retaper.', `<ol>
+    <li>Il faut le stockage KV de ton worker (étapes 1 à 4 du tutoriel « Activer les notifications »).</li>
+    <li>Sur l’appareil qui a déjà tes chaînes : Réglages → <b>Synchro entre appareils</b> → <b>Créer mon code de synchro</b>.</li>
+    <li>Appuie sur <b>Copier le lien</b> (ou <b>Partager</b>) et envoie-le-toi sur ton autre appareil.</li>
+    <li>Sur l’autre appareil, ouvre ce lien : le site se configure tout seul (worker, chaînes, catégories, filtres, clé Google).</li>
+    <li>Sans lien : Réglages → colle le code complet (<b>ABCD-EFGH@ton-worker…</b>) → <b>Rejoindre</b>.</li>
+    <li>Ensuite, tout changement sur un appareil arrive sur l’autre la prochaine fois que tu l’ouvres.</li>
+    <li>Garde ce code pour toi : il donne accès à ta liste et à ta clé Google.</li>
+    <li>Sur iPhone, ouvre le lien dans Safari puis installe le site sur l’écran d’accueil, ou colle le code directement dans l’app installée.</li>
   </ol>`],
   ['backup', 'Sauvegarder et changer d’appareil', 'Pour retrouver ta liste sur un autre téléphone ou ordinateur.', `<ol>
     <li>Réglages → <b>Exporter ma liste</b> : un fichier se télécharge.</li>
@@ -1309,6 +1403,16 @@ function renderSettings(){
     <div class="row"><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
     <button data-act="saveKey">Enregistrer</button></div>
     ${tl('google', 'Tutoriel : obtenir ou retrouver ta clé')}</section>
+  <section class="card"><h2>Synchro entre appareils</h2>
+    ${S.sync ? `<p class="muted small">Tes chaînes, catégories, favoris, filtres et ta clé Google se synchronisent tout seuls entre tes appareils.</p>
+      <div class="synccode" aria-label="Ton code de synchro">${esc(S.sync.code)}<small>${esc('@' + new URL(S.workerUrl).host)}</small></div>
+      <div class="row" style="justify-content:center"><button class="primary" data-act="syncLink">Copier le lien</button><button data-act="syncCopy">Copier le code</button>${navigator.share ? '<button data-act="syncShare">Partager</button>' : ''}</div>
+      <p class="muted small center">Sur ton autre appareil, ouvre le lien (ou colle le code complet dans Réglages). Dernière synchro ${S.sync.updated ? ago(S.sync.updated) : ': jamais'}.</p>
+      <div class="center"><button class="linkbtn" data-act="syncStop">Arrêter la synchro sur cet appareil</button></div>`
+    : `<p class="muted small">Pour ne pas retaper tes chaînes sur chaque appareil : crée un code ici, puis ouvre-le sur l’autre appareil.</p>
+      <button class="primary" data-act="syncNew">Créer mon code de synchro</button>
+      <div class="row" style="margin-top:12px"><input id="syncInput" placeholder="J’ai déjà un code (ABCD-EFGH@…)" autocomplete="off" autocapitalize="characters"><button data-act="syncJoin">Rejoindre</button></div>`}
+    <button class="linkbtn" data-act="tuto" data-id="sync">Tutoriel : synchroniser tes appareils</button></section>
   ${renderQuotas()}
   <section class="card"><h2>Notifications (même site fermé)</h2>
     ${S.push
@@ -1378,6 +1482,18 @@ document.addEventListener('click', async e => {
     case 'follow': followChannel(); break;
     case 'back': goBack(); break;
     case 'tuto': openTuto(id); break;
+    case 'syncNew':
+      el.disabled = true; el.textContent = '…';
+      try { await createSync(); toast('Code créé ✔'); } catch(err){ toast(err.message); }
+      render(); break;
+    case 'syncJoin':
+      try { await joinSync($('#syncInput').value); toast('Synchronisé ✔ ' + S.channels.length + ' chaîne(s) récupérée(s)'); render(); }
+      catch(err){ toast(err.message); }
+      break;
+    case 'syncCopy': copyText(syncCodeText(), 'Code copié'); break;
+    case 'syncLink': copyText(syncLink(), 'Lien copié'); break;
+    case 'syncShare': navigator.share({title:'Ma synchro Sub Tracker', text:'Ouvre ce lien sur ton autre appareil', url:syncLink()}).catch(() => {}); break;
+    case 'syncStop': if (confirm('Arrêter la synchro sur cet appareil ? Tes chaînes restent ici, elles ne se mettront juste plus à jour.')){ stopSync(); render(); } break;
     case 'applyNew': $('#newPill').hidden = true; render(); scrollTo({top:0, behavior:'smooth'}); break;
     case 'pushOn':
       el.disabled = true; el.textContent = '…';
@@ -1507,8 +1623,19 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
 }
 setInterval(() => { if (Date.now() - S.lastCheck >= S.intervalSec * 1000 - 500) refreshAll(); }, 5000);
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) pullSync();
   if (!document.hidden && Date.now() - S.lastCheck >= 5 * 60000) refreshAll();
 });
+// lien de synchro ouvert sur un nouvel appareil : …/#sync=CODE@worker
+(async () => {
+  if (!location.hash.startsWith('#sync=')) return;
+  const t = location.hash; history.replaceState(null, '', location.pathname);
+  if (S.sync && t.includes(S.sync.code)) return;
+  if (S.channels.length && !confirm('Remplacer les chaînes de cet appareil par celles de ton autre appareil ?')) return;
+  try { await joinSync(t); toast('Synchronisé ✔ ' + S.channels.length + ' chaîne(s) récupérée(s)'); tab = 'feed'; view = null; render(); }
+  catch(e){ toast(e.message); }
+})();
+pullSync();
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(true); } }).catch(() => {});
 paintTheme();

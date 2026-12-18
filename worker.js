@@ -13,6 +13,7 @@
 // GET  ?channels=UC..,UC..       -> dernières vidéos (40 chaînes max par appel)
 // GET  ?vapid                    -> clé publique pour les notifications
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
+// Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
@@ -40,6 +41,13 @@ export default {
         }));
         return json(out);
       }
+      if (q.has('acctget')) {
+        needKV(env);
+        const code = cleanCode(q.get('acctget'));
+        const acc = code && await kvGet(env, 'acc:' + code, null);
+        if (!acc) fail('Code de synchro introuvable', 404);
+        return json(acc);
+      }
       if (q.has('vapid')) {
         needKV(env);
         return json({ key: (await ensureVapid(env)).pub });
@@ -51,6 +59,8 @@ export default {
         if (q.has('sync')) return json(await sync(env, body));
         if (q.has('unsubscribe')) return json(await unsubscribe(env, body));
         if (q.has('test')) return json(await testPush(env, body));
+        if (q.has('acctnew')) return json(await acctNew(env, body));
+        if (q.has('acctsave')) return json(await acctSave(env, body));
         if (q.has('ai')) {
           if (!env.AI) fail('IA pas configurée : ajoute la liaison « Workers AI » nommée AI au worker', 501);
           return json({ ok: await aiJudge(env, body.rule, body.items) });
@@ -83,7 +93,7 @@ function json(data, status = 200) {
 }
 function fail(msg, status = 400) { const e = new Error(msg); e.status = status; throw e; }
 function needKV(env) {
-  if (!env.MONFIL) fail('Notifications pas configurées : ajoute la liaison KV « MONFIL » au worker (voir Réglages du site)', 501);
+  if (!env.MONFIL) fail('Stockage pas configuré : ajoute la liaison KV « MONFIL » au worker (voir le tutoriel Notifications du site)', 501);
 }
 const cleanIds = list => [...new Set((list || []).map(s => String(s).trim()).filter(s => /^UC[\w-]{22}$/.test(s)))].slice(0, 500);
 const enc = s => new TextEncoder().encode(s);
@@ -224,6 +234,34 @@ async function testPush(env, body) {
   const r = await sendPush(vapid, sub, { title: 'Sub Tracker 🔔', body: 'Les notifications marchent !', url: sub.site, tag: 'test' });
   if (!r.ok) fail('Le service de notifications a refusé (' + r.status + ') : ' + (await r.text()).slice(0, 120), 502);
   return { ok: true };
+}
+
+/* ---------- Synchro entre appareils (code à copier) ---------- */
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // sans 0/O, 1/I/L pour éviter les confusions
+const cleanCode = c => { const x = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return x.length === 8 ? x.slice(0, 4) + '-' + x.slice(4) : null; };
+function syncData(d) {
+  const str = JSON.stringify(d || {});
+  if (str.length > 300000) fail('Trop de données à synchroniser', 413);
+  return JSON.parse(str);
+}
+async function acctNew(env, body) {
+  for (let i = 0; i < 5; i++) {
+    const b = crypto.getRandomValues(new Uint8Array(8));
+    const raw = [...b].map(x => CODE_CHARS[x % CODE_CHARS.length]).join('');
+    const code = raw.slice(0, 4) + '-' + raw.slice(4);
+    if (await env.MONFIL.get('acc:' + code)) continue;
+    const acc = { data: syncData(body.data), updated: Date.now() };
+    await kvPut(env, 'acc:' + code, acc);
+    return { code, updated: acc.updated };
+  }
+  fail('Impossible de créer un code, réessaie', 500);
+}
+async function acctSave(env, body) {
+  const code = cleanCode(body.code);
+  if (!code || !(await env.MONFIL.get('acc:' + code))) fail('Code de synchro introuvable', 404);
+  const acc = { data: syncData(body.data), updated: Date.now() };
+  await kvPut(env, 'acc:' + code, acc);
+  return { ok: true, updated: acc.updated };
 }
 
 /* ---------- Vérification chaque minute ---------- */
