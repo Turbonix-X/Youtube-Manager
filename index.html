@@ -319,9 +319,9 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '18 déc. 2026, 22 h 45';
+const SITE_VERSION = '22 déc. 2026, 14 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
-const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
+const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
@@ -467,7 +467,12 @@ function applyVideos(ch, list){
   const newest = Math.max(ch.newest || 0, ...prev.map(v => +new Date(v.date) || 0));
   const fresh = [];
   for (const v of vids){
-    if (!ch.init) S.seen[v.id] = 1;            // 1er chargement : rien n'est "nouveau"
+    if (!ch.init){
+      // nouvelle chaîne : ses vidéos d'aujourd'hui et d'hier arrivent dans Nouveautés, les plus anciennes sont « vues »
+      const d = new Date(); const yesterday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1).getTime();
+      if (+new Date(v.date) >= yesterday && !S.vu[v.id]){ S.inbox[v.id] = v; delete S.seen[v.id]; }
+      else S.seen[v.id] = 1;
+    }
     else if (!known.has(v.id) && !S.seen[v.id]){
       if (+new Date(v.date) > newest){ fresh.push(v); S.inbox[v.id] = v; }   // gardée jusqu'à ce que TU la marques « Vu »
       else S.seen[v.id] = 1;                    // une vieille vidéo qui réapparaît dans le flux n'est pas nouvelle
@@ -991,7 +996,7 @@ function openFilter(kind, id){
 function closeSheet(){ $('#sheet').classList.remove('open'); fTarget = null; sheetVid = null; }
 function markSeen(id){
   if (S.seen[id]) return;
-  S.seen[id] = 1; delete S.inbox[id]; save();
+  S.seen[id] = 1; delete S.inbox[id]; S.vu[id] = Date.now(); save();
   document.querySelectorAll(`[data-vid="${CSS.escape(id)}"]`).forEach(a => { const art = a.closest('.video'); if (art){ art.classList.remove('new'); art.querySelector('.badge')?.remove(); } });
   lastSig = feedSig();
   paintHeader();
@@ -1018,10 +1023,19 @@ setInterval(tickDates, 15000);
 
 /* ---------- Synchro entre appareils (code à copier) ---------- */
 // Ce qui voyage d'un appareil à l'autre : tes chaînes, catégories, favoris, filtres, réglages et ta clé Google.
+function pruneVu(){
+  const lim = Date.now() - 30 * 86400000;
+  for (const k in S.vu) if (S.vu[k] < lim) delete S.vu[k];
+}
 function syncPayload(){
+  pruneVu();
   return {
     channels:S.channels.map(({id, title, thumb, uploads, cat, fav}) => ({id, title, thumb, uploads, cat, fav})),
     categories:S.categories, filters:S.filters, intervalSec:S.intervalSec, apiKey:S.apiKey,
+    // les nouveautés voyagent aussi : mêmes « Nouveau » sur tous tes appareils
+    inbox:Object.values(S.inbox).filter(v => !S.seen[v.id]).sort((a, b) => a.id < b.id ? -1 : 1)
+      .map(({id, title, thumb, date, ch, type, desc}) => ({id, title, thumb, date, ch, type, desc:(desc || '').slice(0, 200)})),
+    vu:Object.fromEntries(Object.entries(S.vu).sort()),
   };
 }
 let syncTimer2 = null, syncBusy = false, lastPushed = '';
@@ -1051,6 +1065,14 @@ function applySync(data){
   if (data.intervalSec) S.intervalSec = data.intervalSec;
   if (data.apiKey) S.apiKey = data.apiKey;
   for (const id in S.videos) if (!S.channels.some(c => c.id === id)) delete S.videos[id];
+  // fusion des nouveautés : ce qui est nouveau d'un côté le devient de l'autre, ce qui est « Vu » quelque part disparaît partout
+  for (const [k, t] of Object.entries(data.vu || {})) if (!S.vu[k] || S.vu[k] < t) S.vu[k] = t;
+  for (const v of data.inbox || []){
+    if (S.vu[v.id] || !S.channels.some(c => c.id === v.ch)) continue;
+    if (!S.inbox[v.id]) S.inbox[v.id] = v;
+    delete S.seen[v.id];
+  }
+  for (const k in S.vu) if (S.inbox[k] || !S.seen[k]){ delete S.inbox[k]; S.seen[k] = 1; }
 }
 async function pullSync(){
   if (!S.sync?.code || !S.workerUrl || syncBusy) return;
@@ -1058,7 +1080,8 @@ async function pullSync(){
     const acc = await wk({acctget:S.sync.code});
     if (acc.updated > (S.sync.updated || 0)){
       applySync(acc.data);
-      S.sync.updated = acc.updated; S.sync.last = JSON.stringify(syncPayload());
+      S.sync.updated = acc.updated; S.sync.last = JSON.stringify(acc.data);
+      scheduleSync();   // si cet appareil avait des nouveautés en plus, on les renvoie
       localStorage.setItem(KEY, JSON.stringify(S));
       syncPush();
       const typing = $('#main').contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
@@ -1111,10 +1134,10 @@ async function runDiag(){
   let ping;
   try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
   catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
-  add((ping.v || 0) >= 8, 'Worker à jour', (ping.v || 0) >= 8 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  add((ping.v || 0) >= 9, 'Worker à jour', (ping.v || 0) >= 9 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
   if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
   const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
-  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 8 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 9 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
   if (isIOS) add(standalone, 'Site ouvert depuis l’icône de l’écran d’accueil', standalone ? '' : 'Sur iPhone, les notifications ne marchent que dans l’app installée.' + tuto('iphone'));
   if (!add(pushSupported, 'Notifications prises en charge par ce navigateur', pushSupported ? '' : 'Ce navigateur ne gère pas les notifications push.')) return;
   const perm = Notification.permission;
@@ -1564,7 +1587,7 @@ document.addEventListener('click', async e => {
     case 'tuto': openTuto(id); break;
     case 'diag': el.disabled = true; await runDiag(); el.disabled = false; break;
     case 'seen': {
-      S.seen[id] = 1; delete S.inbox[id]; save();
+      S.seen[id] = 1; delete S.inbox[id]; S.vu[id] = Date.now(); save();
       const art = el.closest('.video');
       if (S.onlyNew && art){
         art.style.height = art.offsetHeight + 'px';
@@ -1607,7 +1630,7 @@ document.addEventListener('click', async e => {
     case 'filter': filter = id; render(); break;
     case 'onlyNew': S.onlyNew = el.dataset.v === '1'; save(); render(); break;
     case 'seenAll':
-      allFeed(chVisible).forEach(v => { S.seen[v.id] = 1; delete S.inbox[v.id]; });
+      allFeed(chVisible).forEach(v => { if (!S.seen[v.id] || S.inbox[v.id]) S.vu[v.id] = Date.now(); S.seen[v.id] = 1; delete S.inbox[v.id]; });
       save(); render(); break;
     case 'refresh': refreshAll(true); break;
     case 'fOpen': openFilter(el.dataset.kind, id); break;
@@ -1621,7 +1644,7 @@ document.addEventListener('click', async e => {
     case 'down': moveCh(id, 1); break;
     case 'delch': {
       const c = S.channels.find(c => c.id === id);
-      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; delete S.filters.chans[id]; for (const k in S.inbox) if (S.inbox[k].ch === id) delete S.inbox[k]; save(); render(); syncPush(); }
+      if (confirm('Retirer ' + c.title + ' ?')){ S.channels = S.channels.filter(x => x.id !== id); delete S.videos[id]; delete S.filters.chans[id]; for (const k in S.inbox) if (S.inbox[k].ch === id){ S.vu[k] = Date.now(); delete S.inbox[k]; } save(); render(); syncPush(); }
       break; }
     case 'catUp': moveCat(id, -1); break;
     case 'catDown': moveCat(id, 1); break;

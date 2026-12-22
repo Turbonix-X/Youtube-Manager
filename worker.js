@@ -15,7 +15,7 @@
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 // Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
-const VERSION = 8;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 9;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
@@ -282,8 +282,19 @@ async function acctNew(env, body) {
 }
 async function acctSave(env, body) {
   const code = cleanCode(body.code);
-  if (!code || !(await env.MONFIL.get('acc:' + code))) fail('Code de synchro introuvable', 404);
-  const acc = { data: syncData(body.data), updated: Date.now() };
+  const old = code && await kvGet(env, 'acc:' + code, null);
+  if (!old) fail('Code de synchro introuvable', 404);
+  const data = syncData(body.data);
+  // fusion des nouveautés de tous les appareils : on ne perd jamais un « Nouveau », et un « Vu » s'applique partout
+  const lim = Date.now() - 30 * 86400000;
+  const vu = {};
+  for (const src of [old.data?.vu, data.vu]) for (const [k, t] of Object.entries(src || {})) if (t > lim && (!vu[k] || vu[k] < t)) vu[k] = t;
+  const chans = new Set((data.channels || []).map(c => c.id));
+  const inbox = new Map();
+  for (const v of [...(old.data?.inbox || []), ...(data.inbox || [])]) if (v && v.id && !vu[v.id] && chans.has(v.ch)) inbox.set(v.id, v);
+  data.vu = vu;
+  data.inbox = [...inbox.values()].sort((a, b) => a.id < b.id ? -1 : 1).slice(-400);
+  const acc = { data, updated: Date.now() };
   await kvPut(env, 'acc:' + code, acc);
   return { ok: true, updated: acc.updated };
 }
