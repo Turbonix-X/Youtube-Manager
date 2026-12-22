@@ -319,7 +319,7 @@ label.switch input{width:20px;height:20px;accent-color:var(--signal)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '22 déc. 2026, 14 h';
+const SITE_VERSION = '22 déc. 2026, 14 h 30';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -1527,6 +1527,7 @@ function renderSettings(){
       ${[5, 15, 30, 60, 300, 900, 1800, 3600].map(t => `<option value="${t}" ${S.intervalSec === t ? 'selected' : ''}>${fmtInterval(t)}</option>`).join('')}
     </select></div>
     <p class="small" id="quotaInfo">${quotaText()}</p>
+    <p class="muted small">Seul l’appareil que tu utilises vérifie les vidéos. Un appareil en arrière-plan ou laissé sans y toucher 10 minutes se met en pause, et rattrape tout dès que tu y reviens. Les notifications continuent quand même (c’est ton worker qui les envoie).</p>
     ${!S.push && notifSupported ? `<label class="switch" style="margin-top:10px"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Notifs simples tant que le site est ouvert</label>` : ''}</section>
   <section class="card"><h2>Filtres</h2>
     <p class="muted small">Le filtre global s’applique à toutes les chaînes, aux vidéos affichées comme aux notifications. Pour filtrer une catégorie ou un youtubeur, utilise l’entonnoir dans l’onglet Chaînes.</p>
@@ -1742,12 +1743,22 @@ document.addEventListener('submit', async e => {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')){
   navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
 }
-setInterval(() => { if (Date.now() - S.lastCheck >= S.intervalSec * 1000 - 500) refreshAll(); }, 5000);
+// Seul l'appareil que tu utilises vérifie les vidéos : un appareil en arrière-plan ou inutilisé depuis 10 min se met en pause.
+// (Les notifications, elles, continuent : c'est ton worker qui les envoie.)
+let lastActive = Date.now();
+const IDLE_MS = 10 * 60000;
+const inUse = () => !document.hidden && Date.now() - lastActive < IDLE_MS;
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll']) addEventListener(ev, () => {
+  const wasIdle = Date.now() - lastActive >= IDLE_MS;
+  lastActive = Date.now();
+  if (wasIdle && Date.now() - S.lastCheck >= 60000){ refreshAll(); pullSync(); }   // tu reviens : on rattrape tout de suite
+}, {passive:true, capture:true});
+setInterval(() => { if (inUse() && Date.now() - S.lastCheck >= S.intervalSec * 1000 - 500) refreshAll(); }, 5000);
 document.addEventListener('visibilitychange', () => {
   // en quittant l'app : on envoie tout de suite les changements en attente (sinon iOS peut les perdre)
   if (document.hidden && S.sync?.code){ clearTimeout(syncTimer2); pushSync(); }
   if (!document.hidden){ pullSync(); tickDates(); }
-  if (!document.hidden && Date.now() - S.lastCheck >= 5 * 60000) refreshAll();
+  if (!document.hidden){ lastActive = Date.now(); if (Date.now() - S.lastCheck >= 60000) refreshAll(); }
 });
 // lien de synchro ouvert sur un nouvel appareil : …/#sync=CODE@worker
 (async () => {
@@ -1761,7 +1772,7 @@ document.addEventListener('visibilitychange', () => {
 pullSync();
 addEventListener('focus', pullSync);
 addEventListener('pageshow', pullSync);
-setInterval(() => { if (!document.hidden) pullSync(); }, 30000);
+setInterval(() => { if (inUse()) pullSync(); }, 30000);
 // si l'abonnement push a disparu (navigateur réinitialisé), on le signale
 if (S.push) currentSub().then(sub => { if (!sub){ S.push = false; save(); render(true); } }).catch(() => {});
 for (const v of Object.values(S.videos).flat()) if (!S.seen[v.id] && !S.inbox[v.id]) S.inbox[v.id] = v;
