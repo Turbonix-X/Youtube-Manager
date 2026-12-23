@@ -382,6 +382,9 @@ main.keep{min-height:var(--keep-h)}
 ::view-transition-old(m-pill),::view-transition-new(m-pill){animation:none;mix-blend-mode:normal}
 ::view-transition-old(m-pill){opacity:0}
 
+@keyframes arrive{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.video.video.arrive{animation:arrive .45s cubic-bezier(.2,.8,.2,1)!important}
+@media (prefers-reduced-motion:reduce){.video.video.arrive{animation:none!important}}
 </style>
 </head>
 <body>
@@ -409,7 +412,7 @@ main.keep{min-height:var(--keep-h)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '23 déc. 2026, 20 h';
+const SITE_VERSION = '23 déc. 2026, 21 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -1432,8 +1435,24 @@ function render(bg){
     if (view || tab !== 'feed') return;
     const hasCards = !!main.querySelector('.video:not(.skel)');
     if (feedSig() === lastSig) return;
-    if (hasCards){ $('#newPill').hidden = false; return; }
     if (main.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+    if (hasCards){
+      // les nouvelles vidéos s'ajoutent directement, sans faire sauter l'écran : on garde la vidéo qu'on regardait à la même place
+      const link = el => el.querySelector('a[href],[data-id]');
+      const key = el => { const l = link(el); return l ? (l.getAttribute('href') || l.dataset.id) : ''; };
+      const cards = [...main.querySelectorAll('.video')];
+      const anchor = cards.find(c => c.getBoundingClientRect().bottom > 70);
+      const aKey = anchor ? key(anchor) : '', aTop = anchor ? anchor.getBoundingClientRect().top : 0;
+      const before = new Set(cards.map(key));
+      $('#newPill').hidden = true;
+      main.innerHTML = renderFeed();
+      lastSig = feedSig();
+      const after = [...main.querySelectorAll('.video')];
+      for (const c of after) if (!before.has(key(c))) c.classList.add('arrive');
+      const same = aKey && after.find(c => key(c) === aKey);
+      if (same && scrollY > 0) scrollBy(0, same.getBoundingClientRect().top - aTop);
+      return;
+    }
   }
   $('#newPill').hidden = true;
   enterIdx = 0;
