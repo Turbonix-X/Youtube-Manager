@@ -409,7 +409,7 @@ main.keep{min-height:var(--keep-h)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '22 déc. 2026, 15 h';
+const SITE_VERSION = '23 déc. 2026, 20 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -1224,10 +1224,14 @@ async function runDiag(){
   let ping;
   try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
   catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
-  add((ping.v || 0) >= 9, 'Worker à jour', (ping.v || 0) >= 9 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  add((ping.v || 0) >= 10, 'Worker à jour', (ping.v || 0) >= 10 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
   if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
   const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
-  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 9 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 10 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  if ((ping.v || 0) >= 10 && cronOk){
+    const n = ping.instant || 0, tot = S.channels.length;
+    add(n > 0, 'Notifications instantanées de YouTube', n >= tot ? `${n} chaîne(s) branchée(s) : les notifs arrivent en quelques secondes ou minutes` : n > 0 ? `${n} / ${tot} chaînes branchées, les autres arrivent (5 par minute)` : 'Ça se met en place tout seul en quelques minutes après la mise à jour du worker. Relance le diagnostic plus tard.');
+  }
   if (isIOS) add(standalone, 'Site ouvert depuis l’icône de l’écran d’accueil', standalone ? '' : 'Sur iPhone, les notifications ne marchent que dans l’app installée.' + tuto('iphone'));
   if (!add(pushSupported, 'Notifications prises en charge par ce navigateur', pushSupported ? '' : 'Ce navigateur ne gère pas les notifications push.')) return;
   const perm = Notification.permission;

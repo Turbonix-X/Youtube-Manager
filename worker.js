@@ -8,6 +8,9 @@
 //   - Déclencheur Cron   * * * * * (toutes les minutes)
 //   - Liaison Workers AI nommée  AI  (optionnel : pour le filtre IA)
 //
+// Notifications instantanées : le worker s'abonne au service de YouTube (WebSub, pubsubhubbub.appspot.com)
+// qui le prévient dès qu'une vidéo sort. La lecture des flux chaque minute reste en secours.
+//
 // GET  ?ping                     -> test
 // GET  ?resolve=@nom ou lien     -> infos d'une chaîne
 // GET  ?channels=UC..,UC..       -> dernières vidéos (40 chaînes max par appel)
@@ -15,9 +18,9 @@
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 // Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
-const VERSION = 9;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 10;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
-const CRON_BATCH = 18;     // chaînes vérifiées par minute (on tourne si tu en as plus)
+const CRON_BATCH = 16;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
 const MAX_AI = 4;          // appels à l'IA au maximum par minute (vérification automatique)
 const AI_MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.2-3b-instruct'];
@@ -30,9 +33,16 @@ const HEADERS = {
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors() });
-    const q = new URL(request.url).searchParams;
+    const url = new URL(request.url);
+    const q = url.searchParams;
     try {
-      if (q.has('ping')) return json({ ok: true, v: VERSION, push: !!env.MONFIL, ai: !!env.AI, cron: env.MONFIL ? await kvGet(env, 'cronSeen', 0) : 0 });
+      if (q.has('websub')) return await websub(request, env, q);
+      if (env.MONFIL && (q.has('ping') || q.has('subscribe') || q.has('sync'))) await rememberSelf(env, url.origin);
+      if (q.has('ping')) {
+        let instant = 0;
+        if (env.MONFIL) { const ws = await kvGet(env, 'websub', {}); instant = Object.values(ws).filter(t => t > Date.now() + 3600000).length; }
+        return json({ ok: true, v: VERSION, push: !!env.MONFIL, ai: !!env.AI, cron: env.MONFIL ? await kvGet(env, 'cronSeen', 0) : 0, instant });
+      }
       if (q.has('resolve')) return json(await resolveChannel(q.get('resolve')));
       if (q.has('channels')) {
         const ids = cleanIds(q.get('channels').split(',')).slice(0, MAX_CHANNELS);
@@ -40,6 +50,14 @@ export default {
         await Promise.all(ids.map(async id => {
           try { out[id] = await fetchFeed(id); } catch (e) { out[id] = { error: e.message }; }
         }));
+        // ajoute les vidéos annoncées à l'instant par YouTube qui ne sont pas encore dans son flux
+        if (env.MONFIL) {
+          const inst = await kvGet(env, 'instant', {});
+          for (const id of ids) if (inst[id] && out[id] && !out[id].error) {
+            const have = new Set(out[id].videos.map(v => v.id));
+            out[id].videos = [...inst[id].filter(v => !have.has(v.id)), ...out[id].videos];
+          }
+        }
         return json(out);
       }
       if (q.has('acctget')) {
@@ -309,6 +327,7 @@ export async function runCron(env) {
   if (!subs.length || !vapid) return;
   const all = [...new Set(subs.flatMap(s => s.channels))];
   if (!all.length) return;
+  try { await renewWebsub(env, all); } catch (e) {}
 
   const groups = Math.ceil(all.length / CRON_BATCH);
   const slot = Math.floor(Date.now() / 60000) % groups;
@@ -342,8 +361,12 @@ export async function runCron(env) {
     await kvPut(env, 'last', last);
   }
   if (!news.length) return;
-  news.sort((a, b) => new Date(b.date) - new Date(a.date));
+  await sendNews(env, subs, vapid, news);
+}
 
+// envoie les notifications d'une liste de nouvelles vidéos (utilisé par le Cron et par WebSub)
+async function sendNews(env, subs, vapid, news) {
+  news.sort((a, b) => new Date(b.date) - new Date(a.date));
   let budget = MAX_PUSH;
   const aiBudget = { n: MAX_AI };
   const dead = [];
@@ -362,6 +385,103 @@ export async function runCron(env) {
     }
   }
   if (dead.length) await kvPut(env, 'subs', subs.filter(s => !dead.includes(s.endpoint)));
+}
+
+/* ---------- Notifications instantanées (WebSub de YouTube) ---------- */
+const HUB = 'https://pubsubhubbub.appspot.com/subscribe';
+const topicOf = id => 'https://www.youtube.com/xml/feeds/videos.xml?channel_id=' + id;
+async function rememberSelf(env, origin) {
+  if (!/^https:\/\//.test(origin)) return;
+  if ((await kvGet(env, 'self', '')) !== origin) await kvPut(env, 'self', origin);
+}
+async function wsSecret(env) {
+  let sec = await kvGet(env, 'wsSecret', '');
+  if (!sec) { sec = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); await kvPut(env, 'wsSecret', sec); }
+  return sec;
+}
+// chaque minute : abonne (ou réabonne avant expiration) quelques chaînes au service de YouTube
+async function renewWebsub(env, all) {
+  const self = await kvGet(env, 'self', '');
+  if (!self) return;
+  const ws = await kvGet(env, 'websub', {});
+  const due = all.filter(id => !ws[id] || ws[id] - Date.now() < 2 * 86400000).slice(0, 5);
+  let changed = false;
+  for (const id in ws) if (!all.includes(id)) { delete ws[id]; changed = true; }
+  if (due.length) {
+    const secret = await wsSecret(env);
+    await Promise.all(due.map(async id => {
+      const body = new URLSearchParams({ 'hub.callback': self + '/?websub=1', 'hub.topic': topicOf(id), 'hub.verify': 'async',
+        'hub.mode': 'subscribe', 'hub.lease_seconds': '864000', 'hub.secret': secret });
+      try { await fetch(HUB, { method: 'POST', body }); } catch (e) {}
+      ws[id] = Date.now() + 3600000;   // en attente de confirmation : on ne redemande pas avant 1 h
+    }));
+    changed = true;
+  }
+  if (changed) await kvPut(env, 'websub', ws);
+}
+async function hmacSha1Hex(key, text) {
+  const k = await crypto.subtle.importKey('raw', enc(key), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, enc(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function websub(request, env, q) {
+  if (!env.MONFIL) return new Response('', { status: 404 });
+  // 1) YouTube confirme un abonnement : on renvoie le « challenge » et on note la date d'expiration
+  if (request.method === 'GET') {
+    const mode = q.get('hub.mode'), topic = q.get('hub.topic') || '', challenge = q.get('hub.challenge') || '';
+    const id = (topic.match(/channel_id=(UC[\w-]{22})/) || [])[1];
+    if (!id) return new Response('', { status: 404 });
+    const ws = await kvGet(env, 'websub', {});
+    if (mode === 'subscribe') {
+      const subs = await kvGet(env, 'subs', []);
+      if (!subs.some(s => s.channels.includes(id))) return new Response('', { status: 404 });
+      ws[id] = Date.now() + (+q.get('hub.lease_seconds') || 432000) * 1000;
+    } else if (mode === 'unsubscribe') delete ws[id];
+    else return new Response('ok');
+    await kvPut(env, 'websub', ws);
+    return new Response(challenge, { headers: { 'Content-Type': 'text/plain' } });
+  }
+  // 2) YouTube annonce une vidéo : on vérifie la signature, puis on notifie tout de suite
+  const text = await request.text();
+  const sig = (request.headers.get('X-Hub-Signature') || '').replace(/^sha1=/, '');
+  const secret = await kvGet(env, 'wsSecret', '');
+  if (!secret || sig !== await hmacSha1Hex(secret, text)) return new Response('ok');
+  const entries = text.split('<entry>').slice(1).map(e => e.split('</entry>')[0]).map(e => ({
+    id: tag(e, 'yt:videoId'), ch: tag(e, 'yt:channelId'), title: tag(e, 'title'), date: tag(e, 'published'),
+  })).filter(v => v.id && /^UC[\w-]{22}$/.test(v.ch));
+  if (entries.length) await instantNews(env, entries);
+  return new Response('ok');
+}
+export async function instantNews(env, entries) {
+  const [subs, vapid, last] = await Promise.all([kvGet(env, 'subs', []), kvGet(env, 'vapid', null), kvGet(env, 'last', {})]);
+  if (!vapid) return;
+  const news = [];
+  for (const v of entries) {
+    const prev = last[v.ch];
+    if (!prev || prev.includes(v.id)) continue;                        // chaîne pas encore suivie, ou vidéo déjà connue (simple mise à jour)
+    if (!subs.some(s => s.channels.includes(v.ch))) continue;
+    if (!v.date || Date.now() - new Date(v.date) > 2 * 86400000) continue;   // une vieille vidéo modifiée n'est pas nouvelle
+    news.push(v);
+    last[v.ch] = [v.id, ...prev].slice(0, 30);
+  }
+  if (!news.length) return;
+  await kvPut(env, 'last', last);
+  // Short ou vidéo ? youtube.com/shorts/ID répond directement pour un Short, et redirige pour une vidéo normale
+  await Promise.all(news.map(async v => {
+    try { const r = await fetch('https://www.youtube.com/shorts/' + v.id, { method: 'HEAD', redirect: 'manual', headers: HEADERS }); v.type = r.status === 200 ? 'short' : 'video'; }
+    catch (e) { v.type = 'video'; }
+    v.thumb = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
+    v.desc = '';
+  }));
+  // on garde ces vidéos 2 jours pour que le site les affiche tout de suite, sans attendre le flux de YouTube
+  const inst = await kvGet(env, 'instant', {});
+  const lim = Date.now() - 2 * 86400000;
+  for (const v of news) inst[v.ch] = [{ id: v.id, title: v.title, date: v.date, type: v.type, thumb: v.thumb, desc: '' }, ...(inst[v.ch] || [])].filter(x => +new Date(x.date) > lim).slice(0, 10);
+  for (const k in inst) if (!inst[k].length) delete inst[k];
+  await kvPut(env, 'instant', inst);
+  const titles = {};
+  for (const v of news) titles[v.ch] = titles[v.ch] || (await fetchFeed(v.ch, false).catch(() => ({}))).title || 'Une chaîne';
+  for (const v of news) v.chTitle = titles[v.ch];
+  await sendNews(env, subs, vapid, news);
 }
 
 /* ---------- Filtres (mots-clés, types, IA) ---------- */
