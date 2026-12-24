@@ -18,7 +18,7 @@
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
 // Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
 
-const VERSION = 10;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 11;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 16;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
@@ -47,8 +47,9 @@ export default {
       if (q.has('channels')) {
         const ids = cleanIds(q.get('channels').split(',')).slice(0, MAX_CHANNELS);
         const out = {};
+        const ws = env.MONFIL ? await kvGet(env, 'websub', {}) : {};
         await Promise.all(ids.map(async id => {
-          try { out[id] = await fetchFeed(id); } catch (e) { out[id] = { error: e.message }; }
+          try { out[id] = await fetchFeed(id, true, ws[id] > Date.now() + 3600000); } catch (e) { out[id] = { error: e.message }; }
         }));
         // ajoute les vidéos annoncées à l'instant par YouTube qui ne sont pas encore dans son flux
         if (env.MONFIL) {
@@ -170,9 +171,11 @@ export function parseFeed(xml) {
 // Petite mémoire dans le worker : on ne redemande pas le même flux à YouTube plusieurs fois par minute,
 // et si YouTube répond « 429 » (trop de demandes), on renvoie la dernière version connue au lieu d'une erreur.
 export const MEM = new Map();
+let slowUntil = 0;   // après un 429, on laisse YouTube tranquille 2 minutes
 async function getText(url, freshMs) {
   const c = MEM.get(url);
   if (c && Date.now() - c.t < freshMs) return { ok: true, text: c.text };
+  if (Date.now() < slowUntil) { if (c) return { ok: true, text: c.text, stale: true }; return { ok: false, status: 429 }; }
   let r;
   try { r = await fetch(url, { headers: HEADERS, cf: { cacheTtl: Math.round(freshMs / 1000), cacheEverything: true } }); }
   catch (e) { if (c) return { ok: true, text: c.text, stale: true }; throw e; }
@@ -182,16 +185,19 @@ async function getText(url, freshMs) {
     if (MEM.size > 3000) MEM.delete(MEM.keys().next().value);
     return { ok: true, text };
   }
+  if (r.status === 429) slowUntil = Date.now() + 120000;
   if (c) return { ok: true, text: c.text, stale: true };
   return { ok: false, status: r.status };
 }
-async function fetchFeed(id, withLives = true) {
+// instant = la chaîne est branchée aux notifications instantanées : YouTube nous prévient lui-même des nouvelles vidéos,
+// donc on peut relire son flux beaucoup moins souvent (10 min) et YouTube ne nous freine plus (429).
+async function fetchFeed(id, withLives = true, instant = false) {
   const [r, rl] = await Promise.all([
-    getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, 55000),
-    withLives ? getText(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULV${id.slice(2)}`, 15 * 60000).catch(() => null) : null,
+    getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, instant ? 10 * 60000 : 55000),
+    withLives ? getText(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULV${id.slice(2)}`, instant ? 30 * 60000 : 15 * 60000).catch(() => null) : null,
   ]);
   if (!r.ok) throw new Error(r.status === 429
-    ? 'YouTube limite les demandes pour le moment (429). Le site réessaiera tout seul ; règle la vérification sur 1 min ou plus.'
+    ? 'YouTube freine les demandes (429)'
     : 'YouTube a répondu ' + r.status);
   const feed = parseFeed(r.text);
   if (rl && rl.ok) {
@@ -328,6 +334,7 @@ export async function runCron(env) {
   const all = [...new Set(subs.flatMap(s => s.channels))];
   if (!all.length) return;
   try { await renewWebsub(env, all); } catch (e) {}
+  const wsOn = await kvGet(env, 'websub', {});
 
   const groups = Math.ceil(all.length / CRON_BATCH);
   const slot = Math.floor(Date.now() / 60000) % groups;
@@ -337,7 +344,7 @@ export async function runCron(env) {
   let changed = false;
   await Promise.all(batch.map(async id => {
     let feed;
-    try { feed = await fetchFeed(id); } catch (e) { return; }
+    try { feed = await fetchFeed(id, true, wsOn[id] > Date.now() + 3600000); } catch (e) { return; }
     const ids = feed.videos.map(v => v.id);
     if (!ids.length) return;
     const prev = last[id];

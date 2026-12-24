@@ -412,7 +412,7 @@ main.keep{min-height:var(--keep-h)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '23 déc. 2026, 21 h';
+const SITE_VERSION = '24 déc. 2026, 13 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -620,8 +620,14 @@ async function refreshAll(manual){
   const shown = fresh.filter(visible);             // …puis on n'annonce que les vidéos que tes filtres laissent passer
   for (const v of fresh) if (!visible(v)){ S.seen[v.id] = 1; delete S.inbox[v.id]; }   // une vidéo masquée ne compte jamais comme « nouvelle »
   if (fresh.length) save();
+  render(true);                                    // compteur de l'onglet et liste toujours d'accord après le tri de l'IA
+  const slowed = errs && /429|freine/.test(lastErr);
+  const errMsg = slowed
+    ? (errs >= S.channels.length ? 'YouTube freine un peu les demandes. Le site réessaie tout seul dans quelques minutes.'
+                                 : `${errs} chaîne(s) pas encore relue(s) : YouTube freine un peu. Elles seront relues à la prochaine vérification.`)
+    : 'Erreur : ' + lastErr;
   if (shown.length){ ping(); notify(shown); if (manual) toast(shown.length + ' nouvelle' + (shown.length > 1 ? 's vidéos' : ' vidéo') + ' !'); }
-  else if (manual) toast(errs ? 'Erreur : ' + lastErr : 'Rien de nouveau pour l’instant');
+  else if (manual) toast(errs ? errMsg : 'Rien de nouveau pour l’instant');
 }
 
 /* ---------- Notifications ---------- */
@@ -1227,11 +1233,11 @@ async function runDiag(){
   let ping;
   try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
   catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
-  add((ping.v || 0) >= 10, 'Worker à jour', (ping.v || 0) >= 10 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  add((ping.v || 0) >= 11, 'Worker à jour', (ping.v || 0) >= 11 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
   if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
   const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
-  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 10 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
-  if ((ping.v || 0) >= 10 && cronOk){
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 11 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  if ((ping.v || 0) >= 11 && cronOk){
     const n = ping.instant || 0, tot = S.channels.length;
     add(n > 0, 'Notifications instantanées de YouTube', n >= tot ? `${n} chaîne(s) branchée(s) : les notifs arrivent en quelques secondes ou minutes` : n > 0 ? `${n} / ${tot} chaînes branchées, les autres arrivent (5 par minute)` : 'Ça se met en place tout seul en quelques minutes après la mise à jour du worker. Relance le diagnostic plus tard.');
   }
