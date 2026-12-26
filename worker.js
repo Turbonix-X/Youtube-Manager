@@ -16,9 +16,12 @@
 // GET  ?channels=UC..,UC..       -> dernières vidéos (40 chaînes max par appel)
 // GET  ?vapid                    -> clé publique pour les notifications
 // POST ?subscribe / ?sync / ?unsubscribe / ?test / ?ai
-// Synchro entre appareils : POST ?acctnew / ?acctsave, GET ?acctget=CODE
+// Synchro entre appareils : POST ?acctnew / ?acctsave / ?acctrevoke, GET ?acctget=CODE
+//
+// Compatibilité : le site (version du 26 déc. 2026 et après) demande ce worker en version 12 minimum.
+// Ordre conseillé : recoller d'abord ce worker, puis rouvrir le site.
 
-const VERSION = 11;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 12;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 16;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
@@ -65,8 +68,9 @@ export default {
         needKV(env);
         const code = cleanCode(q.get('acctget'));
         const acc = code && await kvGet(env, 'acc:' + code, null);
-        if (!acc) fail('Code de synchro introuvable', 404);
-        return json(acc);
+        if (!acc) fail('Code de synchro introuvable ou révoqué', 404);
+        if (acc.data && 'apiKey' in acc.data) { delete acc.data.apiKey; await kvPut(env, 'acc:' + code, acc); }   // migration : la clé Google ne voyage plus
+        return json({ data: acc.data, updated: acc.updated, rev: acc.rev || 0 });
       }
       if (q.has('vapid')) {
         needKV(env);
@@ -85,6 +89,12 @@ export default {
           return json({ known: !!sub, channels: sub ? sub.channels.length : 0, total: (await kvGet(env, 'subs', [])).length });
         }
         if (q.has('acctsave')) return json(await acctSave(env, body));
+        if (q.has('acctrevoke')) {
+          const code = cleanCode(body.code);
+          if (!code || !(await env.MONFIL.get('acc:' + code))) fail('Code de synchro introuvable ou déjà révoqué', 404);
+          await env.MONFIL.delete('acc:' + code);
+          return json({ ok: true });
+        }
         if (q.has('ai')) {
           if (!env.AI) fail('IA pas configurée : ajoute la liaison « Workers AI » nommée AI au worker', 501);
           return json({ ok: await aiJudge(env, body.rule, body.items) });
@@ -174,19 +184,19 @@ export const MEM = new Map();
 let slowUntil = 0;   // après un 429, on laisse YouTube tranquille 2 minutes
 async function getText(url, freshMs) {
   const c = MEM.get(url);
-  if (c && Date.now() - c.t < freshMs) return { ok: true, text: c.text };
-  if (Date.now() < slowUntil) { if (c) return { ok: true, text: c.text, stale: true }; return { ok: false, status: 429 }; }
+  if (c && Date.now() - c.t < freshMs) return { ok: true, text: c.text, at: c.t };
+  if (Date.now() < slowUntil) { if (c) return { ok: true, text: c.text, stale: true, at: c.t }; return { ok: false, status: 429 }; }
   let r;
   try { r = await fetch(url, { headers: HEADERS, cf: { cacheTtl: Math.round(freshMs / 1000), cacheEverything: true } }); }
-  catch (e) { if (c) return { ok: true, text: c.text, stale: true }; throw e; }
+  catch (e) { if (c) return { ok: true, text: c.text, stale: true, at: c.t }; throw e; }
   if (r.ok) {
     const text = await r.text();
     MEM.set(url, { t: Date.now(), text });
     if (MEM.size > 3000) MEM.delete(MEM.keys().next().value);
-    return { ok: true, text };
+    return { ok: true, text, at: Date.now() };
   }
   if (r.status === 429) slowUntil = Date.now() + 120000;
-  if (c) return { ok: true, text: c.text, stale: true };
+  if (c) return { ok: true, text: c.text, stale: true, at: c.t };
   return { ok: false, status: r.status };
 }
 // instant = la chaîne est branchée aux notifications instantanées : YouTube nous prévient lui-même des nouvelles vidéos,
@@ -200,6 +210,8 @@ async function fetchFeed(id, withLives = true, instant = false) {
     ? 'YouTube freine les demandes (429)'
     : 'YouTube a répondu ' + r.status);
   const feed = parseFeed(r.text);
+  feed.at = r.at;                       // date à laquelle YouTube nous a donné ce flux (le site affiche l'ancienneté)
+  if (r.stale) feed.stale = true;
   if (rl && rl.ok) {
     const lives = new Set(parseFeed(rl.text).videos.map(v => v.id));
     for (const v of feed.videos) if (lives.has(v.id)) v.type = 'live';
@@ -288,7 +300,9 @@ async function testPush(env, body) {
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // sans 0/O, 1/I/L pour éviter les confusions
 const cleanCode = c => { const x = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return x.length === 8 ? x.slice(0, 4) + '-' + x.slice(4) : null; };
 function syncData(d) {
-  const str = JSON.stringify(d || {});
+  d = { ...(d || {}) };
+  delete d.apiKey;                       // la clé Google reste sur chaque appareil
+  const str = JSON.stringify(d);
   if (str.length > 300000) fail('Trop de données à synchroniser', 413);
   return JSON.parse(str);
 }
@@ -298,16 +312,18 @@ async function acctNew(env, body) {
     const raw = [...b].map(x => CODE_CHARS[x % CODE_CHARS.length]).join('');
     const code = raw.slice(0, 4) + '-' + raw.slice(4);
     if (await env.MONFIL.get('acc:' + code)) continue;
-    const acc = { data: syncData(body.data), updated: Date.now() };
+    const acc = { data: syncData(body.data), updated: Date.now(), rev: 1 };
     await kvPut(env, 'acc:' + code, acc);
-    return { code, updated: acc.updated };
+    return { code, updated: acc.updated, rev: 1 };
   }
   fail('Impossible de créer un code, réessaie', 500);
 }
 async function acctSave(env, body) {
   const code = cleanCode(body.code);
   const old = code && await kvGet(env, 'acc:' + code, null);
-  if (!old) fail('Code de synchro introuvable', 404);
+  if (!old) fail('Code de synchro introuvable ou révoqué', 404);
+  // révision : si un autre appareil a écrit entre-temps, on renvoie sa version pour que le site fusionne les deux
+  if (body.rev !== undefined && body.rev !== (old.rev || 0)) return { conflict: true, data: old.data, updated: old.updated, rev: old.rev || 0 };
   const data = syncData(body.data);
   // fusion des nouveautés de tous les appareils : on ne perd jamais un « Nouveau », et un « Vu » s'applique partout
   const lim = Date.now() - 30 * 86400000;
@@ -317,10 +333,11 @@ async function acctSave(env, body) {
   const inbox = new Map();
   for (const v of [...(old.data?.inbox || []), ...(data.inbox || [])]) if (v && v.id && !vu[v.id] && chans.has(v.ch)) inbox.set(v.id, v);
   data.vu = vu;
-  data.inbox = [...inbox.values()].sort((a, b) => a.id < b.id ? -1 : 1).slice(-400);
-  const acc = { data, updated: Date.now() };
+  // on garde les 400 nouveautés les plus RÉCENTES (par date de publication), dans un ordre stable
+  data.inbox = [...inbox.values()].sort((a, b) => (+new Date(b.date) || 0) - (+new Date(a.date) || 0) || (a.id < b.id ? -1 : 1)).slice(0, 400);
+  const acc = { data, updated: Date.now(), rev: (old.rev || 0) + 1 };
   await kvPut(env, 'acc:' + code, acc);
-  return { ok: true, updated: acc.updated };
+  return { ok: true, updated: acc.updated, rev: acc.rev };
 }
 
 /* ---------- Vérification chaque minute ---------- */
@@ -335,6 +352,9 @@ export async function runCron(env) {
   if (!all.length) return;
   try { await renewWebsub(env, all); } catch (e) {}
   const wsOn = await kvGet(env, 'websub', {});
+  const budget = { push: MAX_PUSH, ai: MAX_AI };
+  try { await flushOutbox(env, subs, vapid, budget); } catch (e) {}
+  try { await retryPending(env, subs, vapid, budget); } catch (e) {}
 
   const groups = Math.ceil(all.length / CRON_BATCH);
   const slot = Math.floor(Date.now() / 60000) % groups;
@@ -356,7 +376,7 @@ export async function runCron(env) {
       const newest = knownDates.length ? Math.max(...knownDates) : 0;
       for (const v of feed.videos) {
         const t = +new Date(v.date);
-        if (!known.has(v.id) && t > newest && Date.now() - t < 3 * 86400000) news.push({ ...v, ch: id, chTitle: feed.title });
+        if (!known.has(v.id) && t > newest && Date.now() - t < 3 * 86400000) news.push({ ...v, ch: id, chTitle: feed.title, full: true });
       }
     }
     const merged = [...new Set([...ids, ...(prev || [])])].slice(0, 30);
@@ -368,30 +388,111 @@ export async function runCron(env) {
     await kvPut(env, 'last', last);
   }
   if (!news.length) return;
-  await sendNews(env, subs, vapid, news);
+  await sendNews(env, subs, vapid, news, budget);
 }
 
 // envoie les notifications d'une liste de nouvelles vidéos (utilisé par le Cron et par WebSub)
-async function sendNews(env, subs, vapid, news) {
+// - une vidéo déjà notifiée (clé « sent:ID ») ne l'est jamais deux fois, même si le Cron et WebSub la voient en même temps
+// - si un filtre ne peut pas encore être vérifié (description, type ou IA manquants), la vidéo attend dans « pending »
+// - si l'envoi échoue ou si le budget de la minute est épuisé, le message attend dans « outbox » et repart la minute suivante
+async function sendNews(env, subs, vapid, news, budget = { push: MAX_PUSH, ai: MAX_AI }, only = null) {
   news.sort((a, b) => new Date(b.date) - new Date(a.date));
-  let budget = MAX_PUSH;
-  const aiBudget = { n: MAX_AI };
+  const fresh = [];
+  for (const v of news) if (only || !(await env.MONFIL.get('sent:' + v.id))) fresh.push(v);
+  if (!fresh.length) return;
+  const outbox = await kvGet(env, 'outbox', {});
+  const pending = await kvGet(env, 'pending', []);
+  let outChanged = false, pendChanged = false;
   const dead = [];
   for (const sub of subs) {
-    const mine = await applyFilters(env, sub.filters, news.filter(v => sub.channels.includes(v.ch)), aiBudget);
-    if (!mine.length || budget <= 0) continue;
-    const msgs = mine.length <= 3
-      ? mine.map(v => ({ title: v.chTitle + ' a publié', body: v.title, url: (v.type === 'short' ? 'https://www.youtube.com/shorts/' : 'https://www.youtube.com/watch?v=') + v.id, icon: v.thumb, tag: v.id }))
-      : [{ title: mine.length + ' nouvelles vidéos', body: mine.slice(0, 4).map(v => v.chTitle + ' : ' + v.title).join('\n'), url: sub.site, tag: 'groupe' }];
+    const targets = fresh.filter(v => sub.channels.includes(v.ch) && (!only || (only[v.id] || []).includes(sub.endpoint)));
+    if (!targets.length) continue;
+    const { pass, hold, unsure } = await applyFilters(env, sub.filters, targets, budget);
+    for (const v of hold) {
+      let p = pending.find(x => x.v.id === v.id);
+      if (!p) { p = { v: slim(v), ends: [], t0: Date.now(), tries: 0 }; pending.push(p); }
+      if (!p.ends.includes(sub.endpoint)) p.ends.push(sub.endpoint);
+      pendChanged = true;
+    }
+    const msgs = pass.length <= 3
+      ? pass.map(v => msgFor(v, unsure.has(v.id)))
+      : [{ title: pass.length + ' nouvelles vidéos', body: pass.slice(0, 4).map(v => v.chTitle + ' : ' + v.title).join('\n'), url: sub.site, tag: 'groupe', silent: pass.every(v => unsure.has(v.id)) }];
     for (const m of msgs) {
-      if (budget-- <= 0) break;
-      try {
-        const r = await sendPush(vapid, sub, m);
-        if (r.status === 404 || r.status === 410) { dead.push(sub.endpoint); break; }
-      } catch (e) {}
+      const res = budget.push-- > 0 ? await trySend(vapid, sub, m) : 'later';
+      if (res === 'dead') { dead.push(sub.endpoint); break; }
+      if (res === 'later') { (outbox[sub.endpoint] = outbox[sub.endpoint] || []).push({ m, tries: 0 }); outChanged = true; }
     }
   }
-  if (dead.length) await kvPut(env, 'subs', subs.filter(s => !dead.includes(s.endpoint)));
+  // on note les vidéos traitées (gardé 3 jours) : WebSub et le Cron ne les renverront pas
+  if (!only) await Promise.all(fresh.map(v => env.MONFIL.put('sent:' + v.id, '1', { expirationTtl: 3 * 86400 })));
+  if (dead.length) {
+    await kvPut(env, 'subs', subs.filter(s => !dead.includes(s.endpoint)));
+    for (const e of dead) if (outbox[e]) { delete outbox[e]; outChanged = true; }
+  }
+  if (outChanged) await kvPut(env, 'outbox', outbox);
+  if (pendChanged) await kvPut(env, 'pending', pending.slice(-60));
+}
+const slim = v => ({ id: v.id, ch: v.ch, chTitle: v.chTitle, title: v.title, date: v.date, type: v.type, desc: v.desc || '', thumb: v.thumb, full: !!v.full });
+function msgFor(v, silent) {
+  return { title: v.chTitle + ' a publié', body: (silent ? '(filtre non vérifié) ' : '') + v.title,
+    url: (v.type === 'short' ? 'https://www.youtube.com/shorts/' : 'https://www.youtube.com/watch?v=') + v.id, icon: v.thumb, tag: v.id, silent: !!silent };
+}
+// 'ok' | 'later' (erreur passagère : on réessaiera) | 'dead' (abonnement disparu) | 'drop' (refus définitif)
+async function trySend(vapid, sub, m) {
+  try {
+    const r = await sendPush(vapid, sub, m);
+    if (r.ok) return 'ok';
+    if (r.status === 404 || r.status === 410) return 'dead';
+    if (r.status === 429 || r.status >= 500) return 'later';
+    return 'drop';
+  } catch (e) { return 'later'; }
+}
+// chaque minute : renvoie les messages en attente (jusqu'à 5 essais sur environ 1 h)
+async function flushOutbox(env, subs, vapid, budget) {
+  const outbox = await kvGet(env, 'outbox', {});
+  const keys = Object.keys(outbox);
+  if (!keys.length) return;
+  for (const ep of keys) {
+    const sub = subs.find(s => s.endpoint === ep);
+    if (!sub) { delete outbox[ep]; continue; }
+    const left = [];
+    for (const item of outbox[ep]) {
+      if (budget.push <= 0) { left.push(item); continue; }
+      budget.push--;
+      const res = await trySend(vapid, sub, item.m);
+      if (res === 'dead') { left.length = 0; break; }
+      if (res === 'later' && ++item.tries < 5) left.push(item);
+    }
+    if (left.length) outbox[ep] = left; else delete outbox[ep];
+  }
+  await kvPut(env, 'outbox', outbox);
+}
+// chaque minute : complète les vidéos en attente (description, type, IA) puis décide
+async function retryPending(env, subs, vapid, budget) {
+  const pending = await kvGet(env, 'pending', []);
+  if (!pending.length) return;
+  const now = Date.now(), keep = [];
+  for (const p of pending.slice(0, 8)) {
+    const v = p.v;
+    if (!v.full) {
+      try {
+        const feed = await fetchFeed(v.ch, true, false);
+        const f = feed.videos.find(x => x.id === v.id);
+        if (f) Object.assign(v, { desc: f.desc, type: f.type, title: f.title || v.title, full: true });
+      } catch (e) {}
+    }
+    p.tries++;
+    const late = now - p.t0 > 45 * 60000;                         // après 45 min : on prévient quand même, sans son
+    const subsLeft = subs.filter(s => p.ends.includes(s.endpoint));
+    const stillHold = [];
+    for (const sub of subsLeft) {
+      const { pass, hold, unsure } = await applyFilters(env, sub.filters, [v], budget);
+      if (pass.length) { if (budget.push-- > 0) await trySend(vapid, sub, msgFor(v, unsure.has(v.id))); else stillHold.push(sub.endpoint); }
+      else if (hold.length) { if (late) { if (budget.push-- > 0) await trySend(vapid, sub, msgFor(v, true)); else stillHold.push(sub.endpoint); } else stillHold.push(sub.endpoint); }
+    }
+    if (stillHold.length) keep.push({ ...p, ends: stillHold });
+  }
+  await kvPut(env, 'pending', [...keep, ...pending.slice(8)]);
 }
 
 /* ---------- Notifications instantanées (WebSub de YouTube) ---------- */
@@ -474,15 +575,20 @@ export async function instantNews(env, entries) {
   await kvPut(env, 'last', last);
   // Short ou vidéo ? youtube.com/shorts/ID répond directement pour un Short, et redirige pour une vidéo normale
   await Promise.all(news.map(async v => {
-    try { const r = await fetch('https://www.youtube.com/shorts/' + v.id, { method: 'HEAD', redirect: 'manual', headers: HEADERS }); v.type = r.status === 200 ? 'short' : 'video'; }
-    catch (e) { v.type = 'video'; }
+    // une vidéo qui n'est pas un Short peut encore être un live : tant qu'on ne sait pas, son type reste « video? »
+    try { const r = await fetch('https://www.youtube.com/shorts/' + v.id, { method: 'HEAD', redirect: 'manual', headers: HEADERS }); v.type = r.status === 200 ? 'short' : 'video?'; }
+    catch (e) { v.type = 'video?'; }
+    if (v.type === 'video?') {
+      try { const rl = await getText(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULV${v.ch.slice(2)}`, 0); if (rl.ok && rl.text.includes(v.id)) v.type = 'live'; } catch (e) {}
+    }
+    v.full = false;                      // pas encore de description : les filtres qui en ont besoin attendront
     v.thumb = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
     v.desc = '';
   }));
   // on garde ces vidéos 2 jours pour que le site les affiche tout de suite, sans attendre le flux de YouTube
   const inst = await kvGet(env, 'instant', {});
   const lim = Date.now() - 2 * 86400000;
-  for (const v of news) inst[v.ch] = [{ id: v.id, title: v.title, date: v.date, type: v.type, thumb: v.thumb, desc: '' }, ...(inst[v.ch] || [])].filter(x => +new Date(x.date) > lim).slice(0, 10);
+  for (const v of news) inst[v.ch] = [{ id: v.id, title: v.title, date: v.date, type: v.type, thumb: v.thumb, desc: '', partial: true }, ...(inst[v.ch] || [])].filter(x => +new Date(x.date) > lim).slice(0, 10);
   for (const k in inst) if (!inst[k].length) delete inst[k];
   await kvPut(env, 'instant', inst);
   const titles = {};
@@ -516,32 +622,62 @@ export function cleanFilters(F) {
 }
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const words = s => norm(s).split(',').map(w => w.trim()).filter(Boolean);
+// true = passe, false = masquée, null = on ne peut pas encore savoir (description ou type pas encore connus)
+// (même logique que dans le site)
 export function levelOk(f, v) {
   if (!f) return true;
-  if (f.types && f.types[v.type || 'video'] === false) return false;
-  const text = norm(v.title + ' ' + (v.desc || ''));
+  const descKnown = v.full !== false, ty = f.types || {};
+  let unknown = false;
+  if (v.type === 'video?') {
+    if (ty.video === false && ty.live === false) return false;
+    if ((ty.video === false) !== (ty.live === false)) unknown = true;
+  } else if (ty[v.type || 'video'] === false) return false;
+  const title = norm(v.title), desc = norm(v.desc || '');
   const inc = words(f.inc), exc = words(f.exc);
-  if (inc.length && !inc.some(w => text.includes(w))) return false;
+  if (inc.length && !inc.some(w => title.includes(w))) {
+    if (!descKnown) unknown = true;
+    else if (!inc.some(w => desc.includes(w))) return false;
+  }
   // « Masquer si contient » : dans le titre, la description, ou les deux
-  const excText = f.excIn === 'title' ? norm(v.title) : f.excIn === 'desc' ? norm(v.desc || '') : text;
-  if (exc.some(w => excText.includes(w))) return false;
-  return true;
+  if (exc.length) {
+    if (f.excIn !== 'desc' && exc.some(w => title.includes(w))) return false;
+    if (f.excIn !== 'title') { if (!descKnown) unknown = true; else if (exc.some(w => desc.includes(w))) return false; }
+  }
+  return unknown ? null : true;
 }
 const levelsFor = (F, v) => F ? [F.global, F.cats?.[F.chanCat?.[v.ch]], F.chans?.[v.ch]].filter(Boolean) : [];
-export async function applyFilters(env, F, vids, aiBudget) {
-  const passed = vids.filter(v => levelsFor(F, v).every(l => levelOk(l, v)));
-  if (!env.AI) return passed;
-  const rules = new Map();
-  for (const v of passed) for (const l of levelsFor(F, v)) if (l.ai) { if (!rules.has(l.ai)) rules.set(l.ai, []); rules.get(l.ai).push(v); }
-  const refused = new Set();
-  for (const [rule, list] of rules) {
-    if (aiBudget.n-- <= 0) break;
-    try {
-      const ok = new Set(await aiJudge(env, rule, list.slice(0, 10)));
-      for (const v of list.slice(0, 10)) if (!ok.has(v.id)) refused.add(v.id);
-    } catch (e) { /* si l'IA ne répond pas, on laisse passer */ }
+// renvoie { pass: à envoyer, hold: à garder en attente, unsure: ids envoyés sans pouvoir tout vérifier (pas d'IA sur le worker) }
+export async function applyFilters(env, F, vids, budget) {
+  const pass = [], hold = [], unsure = new Set(), needAI = [];
+  for (const v of vids) {
+    const res = levelsFor(F, v).map(l => levelOk(l, v));
+    if (res.includes(false)) continue;
+    if (res.includes(null)) { hold.push(v); continue; }
+    if (levelsFor(F, v).some(l => l.ai)) needAI.push(v); else pass.push(v);
   }
-  return passed.filter(v => !refused.has(v.id));
+  if (!needAI.length) return { pass, hold, unsure };
+  if (!env.AI) { for (const v of needAI) { pass.push(v); unsure.add(v.id); } return { pass, hold, unsure }; }
+  // l'IA trie par lots de 10 ; sans réponse fiable (erreur ou budget de la minute épuisé), la vidéo attend
+  const verdict = new Map(needAI.map(v => [v.id, true]));
+  const decided = new Set();
+  const rules = new Map();
+  for (const v of needAI) for (const l of levelsFor(F, v)) if (l.ai) { if (!rules.has(l.ai)) rules.set(l.ai, []); rules.get(l.ai).push(v); }
+  const failed = new Set();
+  for (const [rule, list] of rules) {
+    for (let i = 0; i < list.length; i += 10) {
+      const chunk = list.slice(i, i + 10);
+      if (budget.ai-- <= 0) { chunk.forEach(v => failed.add(v.id)); continue; }
+      try {
+        const ok = new Set(await aiJudge(env, rule, chunk));
+        for (const v of chunk) { if (!ok.has(v.id)) verdict.set(v.id, false); decided.add(v.id); }
+      } catch (e) { chunk.forEach(v => failed.add(v.id)); }
+    }
+  }
+  for (const v of needAI) {
+    if (verdict.get(v.id) === false) continue;            // refusée par au moins une règle IA
+    if (failed.has(v.id)) hold.push(v); else pass.push(v);
+  }
+  return { pass, hold, unsure };
 }
 export async function aiJudge(env, rule, items) {
   rule = String(rule || '').slice(0, 300);
@@ -608,7 +744,8 @@ async function sendPush(vapid, sub, payload) {
       'Content-Encoding': 'aes128gcm',
       'Content-Type': 'application/octet-stream',
       'TTL': '86400',
-      'Urgency': 'high',
+      'Urgency': payload.silent ? 'normal' : 'high',
+      'Topic': String(payload.tag || 'sub').replace(/[^\w-]/g, '').slice(0, 32) || 'sub',   // le service push remplace un doublon encore en attente
     },
     body,
   });

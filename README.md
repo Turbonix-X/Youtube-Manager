@@ -8,6 +8,24 @@ Les nouvelles vidéos de tes chaînes YouTube préférées, rangées comme tu ve
 - **Pages de chaînes** : bannière, abonnés, toutes les vidéos, tri par date ou popularité
 - **Notifications push**, même site fermé (via un Cloudflare Worker)
 
+## Compatibilité site ↔ worker
+
+| Site | Worker minimum | Ce qui change |
+|---|---|---|
+| 26 déc. 2026 et après | **v12** | Clé Google retirée de la synchro, révision et fusion des modifications entre appareils, révocation du code, file d'attente des notifications, filtres « non vérifiés » |
+| 24 déc. 2026 | v11 | Moins de demandes à YouTube |
+| 23 déc. 2026 | v10 | Notifications instantanées (WebSub) |
+
+**Ordre de mise à jour :** recolle d'abord `worker.js` dans Cloudflare (Edit code → Deploy), puis rouvre le site.
+Le site refuse un worker plus ancien que le minimum et l'explique dans Réglages et dans le diagnostic.
+
+**Migrations faites automatiquement :**
+- la clé Google est retirée des copies de synchro (sur l'appareil, et dans le worker à la première lecture du code) ; elle reste dans les réglages de chaque appareil ;
+- les anciens comptes de synchro sans numéro de révision sont acceptés (révision 0) ;
+- les anciennes sauvegardes (.json) s'importent toujours : seuls les champs connus sont repris, jamais la clé, le worker ni la synchro.
+
+**Règle de fusion entre appareils :** pour chaque chaîne, catégorie et filtre, la modification la plus récente par rapport à la dernière version commune gagne ; une suppression de chaîne gagne sur une modification de son filtre.
+
 ## Fichiers
 
 | Fichier | Rôle |

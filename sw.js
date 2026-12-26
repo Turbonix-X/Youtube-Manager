@@ -17,6 +17,7 @@ self.addEventListener('push', e => {
     icon: d.icon || 'icon-192.png',
     badge: 'icon-192.png',
     tag: d.tag || undefined,
+    silent: !!d.silent,            // filtre pas vérifiable : notification sans son
     data: { url: d.url || self.registration.scope },
   }));
 });

@@ -385,6 +385,10 @@ main.keep{min-height:var(--keep-h)}
 @keyframes arrive{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 .video.video.arrive{animation:arrive .45s cubic-bezier(.2,.8,.2,1)!important}
 @media (prefers-reduced-motion:reduce){.video.video.arrive{animation:none!important}}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.unsure{display:inline-block;margin-left:6px;font-size:11.5px;padding:1px 7px;border-radius:6px;background:var(--brume);color:var(--lavande)}
+.why{font-size:12.5px;color:var(--lavande);margin-top:4px}
+.chk{white-space:normal}
 </style>
 </head>
 <body>
@@ -412,13 +416,15 @@ main.keep{min-height:var(--keep-h)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '24 déc. 2026, 13 h';
+const SITE_VERSION = '26 déc. 2026, 20 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
 let S = load();
 const useWorker = () => !!S.workerUrl;
 const ready = () => !!(S.workerUrl || S.apiKey);
+// migration : les anciennes versions gardaient une copie de la clé Google dans l'état de synchro
+if (S.sync?.last && S.sync.last.includes('"apiKey"')){ try { const d = JSON.parse(S.sync.last); delete d.apiKey; S.sync.last = JSON.stringify(d); localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
 let tab = ready() ? 'feed' : 'settings';
 let filter = 'all';
 let busy = false;
@@ -480,6 +486,46 @@ async function wk(params){
   return j;
 }
 
+// import d'une sauvegarde : on ne garde que des champs connus et valides (ancien ou nouveau format) ;
+// jamais la synchro, la clé, l'adresse du worker ni l'état des notifications
+function cleanImport(d){
+  if (!d || typeof d !== 'object' || !Array.isArray(d.channels)) throw new Error('il manque la liste des chaînes');
+  const str = x => typeof x === 'string' ? x.slice(0, 300) : '';
+  const channels = [], ids = new Set();
+  for (const c of d.channels){
+    if (!c || !/^UC[\w-]{22}$/.test(c.id) || ids.has(c.id)) continue;
+    ids.add(c.id);
+    channels.push({id:c.id, title:str(c.title) || 'Chaîne', thumb:/^https:\/\//.test(c.thumb || '') ? c.thumb : '', uploads:'UU' + c.id.slice(2), cat:str(c.cat).slice(0, 40), fav:!!c.fav, init:false});
+  }
+  if (!channels.length && d.channels.length) throw new Error('aucune chaîne valide dans le fichier');
+  const categories = (Array.isArray(d.categories) ? d.categories : []).filter(c => c && typeof c.id === 'string' && typeof c.name === 'string').map(c => ({id:c.id.slice(0, 40), name:c.name.slice(0, 60)}));
+  const cats = new Set(categories.map(c => c.id));
+  for (const c of channels) if (c.cat && !cats.has(c.cat)) c.cat = '';
+  const F = d.filters && typeof d.filters === 'object' ? d.filters : {};
+  const box = (o, ok) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => ok(k)).map(([k, f]) => [k, cleanFilter(f)]).filter(([, f]) => f));
+  const filters = {global:cleanFilter(F.global), cats:box(F.cats, k => cats.has(k)), chans:box(F.chans, k => ids.has(k))};
+  const okMap = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  const inbox = {}; for (const [k, v] of Object.entries(okMap(d.inbox))) if (v && v.id === k && ids.has(v.ch)) inbox[k] = v;
+  const seen = {}; for (const k of Object.keys(okMap(d.seen))) seen[k] = 1;
+  const vu = {}; for (const [k, t] of Object.entries(okMap(d.vu))) if (typeof t === 'number') vu[k] = t;
+  const iv = [5, 15, 30, 60, 300, 900, 1800, 3600].includes(d.intervalSec) ? d.intervalSec : S.intervalSec;
+  return {channels, categories, filters, inbox, seen, vu, intervalSec:iv, onlyNew:d.onlyNew !== false};
+}
+function scheduleSyncSafe(){ if (S.sync?.code) scheduleSync(); }
+// vérifie qu'une adresse est bien TON worker (et pas une page web quelconque qui répond 200)
+const WORKER_MIN = 12;
+let workerErr = '', keyErr = '';
+async function checkWorker(u){
+  let r;
+  try { const x = new URL(u); x.searchParams.set('ping', '1'); r = await fetch(x.toString()); }
+  catch(e){ throw new Error('Adresse injoignable : vérifie qu’elle est bien recopiée.'); }
+  const txt = await r.text();
+  let j; try { j = JSON.parse(txt); } catch(e){ throw new Error(/<html|<!doctype/i.test(txt) ? 'Cette adresse renvoie une page web, pas ton worker : copie l’adresse en …workers.dev de ton worker.' : 'Cette adresse ne répond pas comme un worker du site.'); }
+  if (!j || j.ok !== true || typeof j.v !== 'number') throw new Error('Cette adresse répond, mais ce n’est pas le worker du site (réponse inattendue).');
+  if (j.v < WORKER_MIN) throw new Error(`Ton worker est trop ancien (version ${j.v}, il faut ${WORKER_MIN}). Recolle le nouveau worker.js dans Cloudflare, puis réessaie.`);
+  return j;
+}
+
 /* ---------- API YouTube ---------- */
 async function api(path, params, cost = 1){
   if (!S.apiKey) throw new Error('Ajoute ta clé API Google dans Réglages');
@@ -514,9 +560,12 @@ async function addChannel(input, cat){
     if (S.channels.some(x => x.id === c.id)) throw new Error('Cette chaîne est déjà dans ta liste');
     ch = {id:c.id, title:c.title, thumb:c.thumb || '', uploads:'UU' + c.id.slice(2), cat:cat || '', fav:false, init:false};
   } else ch = await addChannelApi(input, cat);
+  // la chaîne n'entre dans la liste qu'une fois sa première lecture réussie (sinon : erreur, et rien n'a changé)
+  try { await fetchChannel(ch); }
+  catch(e){ for (const v of Object.values(S.inbox)) if (v.ch === ch.id) delete S.inbox[v.id]; delete S.videos[ch.id]; throw new Error('Impossible de lire « ' + ch.title + ' » pour l’instant (' + e.message + '). Rien n’a été ajouté : réessaie dans un moment.'); }
+  if (S.channels.some(x => x.id === ch.id)) throw new Error('Cette chaîne est déjà dans ta liste');
   S.channels.push(ch);
   syncPush();
-  await fetchChannel(ch);
   save(); render();
   toast(ch.title + ' ajoutée !');
 }
@@ -571,6 +620,7 @@ function applyVideos(ch, list){
       else S.seen[v.id] = 1;                    // une vieille vidéo qui réapparaît dans le flux n'est pas nouvelle
     }
   }
+  for (const v of vids) if (S.inbox[v.id] && S.inbox[v.id].partial && !v.partial) S.inbox[v.id] = v;   // la description complète remplace l'annonce instantanée
   ch.newest = Math.max(newest, ...vids.map(v => +new Date(v.date) || 0));
   ch.init = true;
   S.videos[ch.id] = vids;
@@ -592,7 +642,7 @@ async function refreshAll(manual){
     return;
   }
   busy = true; $('#refIcon').classList.add('spin'); document.body.classList.add('loading'); if (tab === 'feed') render(true);
-  const fresh = []; let errs = 0, lastErr = '';
+  const fresh = []; let errs = 0, lastErr = '', okN = 0, oldest = Date.now();
   if (useWorker()){
     const groups = [];
     for (let i = 0; i < S.channels.length; i += 24) groups.push(S.channels.slice(i, i + 24));
@@ -601,24 +651,27 @@ async function refreshAll(manual){
         const j = await wk({channels:g.map(c => c.id).join(',')});
         for (const ch of g){
           const d = j[ch.id];
-          if (d && !d.error) fresh.push(...applyVideos(ch, d.videos || []));
+          if (d && !d.error){ fresh.push(...applyVideos(ch, d.videos || [])); okN++; if (d.at) oldest = Math.min(oldest, d.at); }
           else { errs++; lastErr = d?.error || 'pas de réponse'; }
         }
       } catch(e){ errs += g.length; lastErr = e.message; }
     });
   } else {
     await pool(S.channels, 6, async ch => {
-      try { fresh.push(...await fetchChannel(ch)); } catch(e){ errs++; lastErr = e.message; }
+      try { fresh.push(...await fetchChannel(ch)); okN++; } catch(e){ errs++; lastErr = e.message; }
     });
   }
   const keep = new Set([...Object.values(S.videos).flat().map(v => v.id), ...Object.keys(S.inbox)]);
   for (const id in S.seen) if (!keep.has(id)) delete S.seen[id];
   for (const k in S.aiCache) if (!keep.has(k.split(':')[1])) delete S.aiCache[k];
-  S.lastCheck = Date.now();
+  S.lastCheck = Date.now();                        // dernière TENTATIVE (sert au rythme des vérifications)
+  if (okN) S.lastOk = Date.now();                  // dernière lecture réussie (au moins une chaîne)
+  S.checkInfo = {ok:okN, failed:errs, err:lastErr, oldest:okN ? oldest : 0};
   save(); busy = false; $('#refIcon').classList.remove('spin'); document.body.classList.remove('loading'); render(true);
   await runAI();                                   // l'IA trie d'abord…
   const shown = fresh.filter(visible);             // …puis on n'annonce que les vidéos que tes filtres laissent passer
-  for (const v of fresh) if (!visible(v)){ S.seen[v.id] = 1; delete S.inbox[v.id]; }   // une vidéo masquée ne compte jamais comme « nouvelle »
+  // une vidéo masquée ne compte pas comme « nouvelle » et ne déclenche pas de notif, mais elle n'est PAS marquée « Vu » :
+  // si tu retires le filtre plus tard, elle redevient nouvelle
   if (fresh.length) save();
   render(true);                                    // compteur de l'onglet et liste toujours d'accord après le tri de l'IA
   const slowed = errs && /429|freine/.test(lastErr);
@@ -737,7 +790,8 @@ function toggleLater(id){ popId = id; toggleInList('later', id); render(); }
 const shown = new Set();
 let enterIdx = 0;
 function videoCard(v, chTitle, mode){
-  const hid = mode === 'feed' && !visible(v);
+  const fs = mode === 'feed' ? filterState(v) : {hidden:false, reasons:[]};
+  const hid = fs.hidden;
   const isNew = mode === 'feed' && !S.seen[v.id] && !hid;
   const ch = S.channels.find(c => c.id === v.ch);
   const vtype = v.type === 'short' ? '<span class="vtype">Short</span>' : v.type === 'live' ? '<span class="vtype">Live</span>' : '';
@@ -749,7 +803,8 @@ function videoCard(v, chTitle, mode){
     <a class="thumb" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}"><img src="${esc(v.thumb)}" loading="lazy" alt="">${isNew ? '<span class="badge"><i></i>Nouveau</span>' : ''}</a>
     <div class="info"><a class="vt" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
     <button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></button>
-    <div class="when"><time data-t="${esc(v.date)}">${ago(v.date)}</time>${vtype}</div>
+    <div class="when"><time data-t="${esc(v.date)}">${ago(v.date)}</time>${vtype}${!hid && fs.unsure ? '<span class="unsure" title="La description ou le type de cette vidéo ne sont pas encore connus">Filtre non vérifié</span>' : !hid && fs.aiWait && !aiOff ? '<span class="unsure">Tri IA en attente</span>' : ''}</div>
+    ${hid ? `<div class="why">Masquée : ${esc(fs.reasons.join(' ; '))}</div>` : ''}
     ${isNew ? `<button class="seenbtn" data-act="seen" data-id="${esc(v.id)}" aria-label="Marquer comme vue">✓ Vu</button>` : ''}</div></div>${btn}</article>`;
 }
 function renderLater(){
@@ -776,7 +831,7 @@ function openVideo(id){
   const v = findVideo(id); if (!v) return;
   sheetVid = id; fTarget = null;
   paintVideoSheet();
-  $('#sheet').classList.add('open');
+  $('#sheet').classList.add('open'); focusSheet();
   loadVideoStats(id);
 }
 function paintVideoSheet(){
@@ -883,6 +938,7 @@ async function loadChannel(first){
         V.progress = `${V.all.length} vidéos chargées…`;
         const pg = document.getElementById('chanProgress'); if (pg) pg.textContent = V.progress;
       }
+      if (!V.done && V.all.length >= MAX_ALL) V.capped = true;     // limite atteinte : le classement ne porte que sur ces vidéos
     }
   } catch(e){ V.err = e.message; }
   V.loading = false; V.progress = '';
@@ -933,7 +989,8 @@ function renderView(){
     if (!S.apiKey) h += `<p class="small" style="background:var(--brume);padding:10px 12px;border-radius:9px">Sans clé API Google, tu vois seulement les 15 dernières publications. <button class="linkbtn" data-act="tab" data-id="settings">Ajoute ta clé</button> pour la bannière, les abonnés et toutes les vidéos.</p>`;
     h += `<div class="ctools"><div class="seg">${SUBS.map(([k, l]) => `<button class="${V.sub === k ? 'on' : ''}" data-act="chanSub" data-id="${k}">${l}</button>`).join('')}</div>
       <label class="sortsel"><span class="muted small">Trier</span><select data-act="chanSort">${SORTS.map(([k, l]) => `<option value="${k}" ${V.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
-    if (V.sort !== 'new' && S.apiKey && !V.done) h += `<p class="muted small" id="chanProgress">${esc(V.progress || 'Chargement de toutes les vidéos pour trier…')}</p>`;
+    if (V.sort !== 'new' && S.apiKey && !V.done && !V.capped) h += `<p class="muted small" id="chanProgress">${esc(V.progress || 'Chargement de toutes les vidéos pour trier…')}</p>`;
+    if (V.sort !== 'new' && V.capped) h += `<p class="small" style="background:var(--brume);padding:10px 12px;border-radius:9px">Classement partiel : fait sur les ${fmtN(V.all.length)} vidéos les plus récentes${V.info?.videos ? ` (la chaîne en a ${fmtN(V.info.videos)})` : ''}. Les plus anciennes ne sont pas chargées, pour économiser ton quota.</p>`;
     const list = chanList(V);
     if (list.length) h += `<div class="list">${list.slice(0, V.show).map(v => browseCard(v, false)).join('')}</div>`;
     else if (!V.loading && !V.err) h += empty('📭', 'Rien ici', V.sub === 'live' ? 'Cette chaîne n’a pas de live.' : V.sub === 'short' ? 'Cette chaîne n’a pas de Shorts.' : 'Aucune vidéo trouvée.');
@@ -942,44 +999,11 @@ function renderView(){
     if (!V.loading && (list.length > V.show || (!V.done && V.sort === 'new' && S.apiKey))) h += `<div class="center" style="margin-top:16px"><button data-act="chanMore">Afficher plus</button></div>`;
     if (V.loading && list.length) h += `<p class="muted small center">Chargement…</p>`;
     return h;
-  } else {
-    h += `<form class="searchbar" id="searchForm"><input id="sq" type="search" value="${esc(V.q)}" placeholder="Rechercher une vidéo ou une chaîne sur YouTube" autocomplete="off" enterkeyhint="search"><button class="primary">Rechercher</button></form>`;
-    if (!S.apiKey) return h + keyNeeded();
-    if (V.chans?.length) h += `<div class="cres">${V.chans.map(c => `<button data-act="chan" data-id="${esc(c.id)}"><img src="${esc(c.thumb)}" alt="">${esc(c.title)}</button>`).join('')}</div>`;
-    if (V.items.length) h += `<div class="list">${V.items.map(v => browseCard(v, true)).join('')}</div>`;
-    else if (!V.loading && !V.err) h += `<p class="muted small center">Une recherche utilise 100 unités de ton quota Google (environ 90 recherches par jour). Quota utilisé aujourd’hui : ${quotaUsed()} / ${QUOTA_MAX}.</p>`;
   }
   if (V.loading) h += skeleton();
   if (V.err) h += `<p class="center" style="color:var(--signal)">${esc(V.err)}</p>`;
-  if (V.next && !V.loading) h += `<div class="center" style="margin-top:16px"><button data-act="${V.kind === 'chan' ? 'chanMore' : 'searchMore'}">Charger plus${V.kind === 'search' ? ' (100 unités)' : ''}</button></div>`;
+  if (V.next && !V.loading) h += `<div class="center" style="margin-top:16px"><button data-act="chanMore">Charger plus</button></div>`;
   return h;
-}
-function openSearch(){
-  if (view?.kind === 'search') { $('#sq')?.focus(); return; }
-  pushView({kind:'search', q:'', items:[], chans:[], next:'', loading:false, err:''});
-  setTimeout(() => $('#sq')?.focus(), 50);
-}
-async function doSearch(more){
-  const V = view; if (!V || V.kind !== 'search' || !V.q) return;
-  if (!more){ V.items = []; V.chans = []; V.next = ''; }
-  V.loading = true; V.err = ''; render();
-  try {
-    const j = await api('search', {part:'snippet', q:V.q, type:'video,channel', maxResults:20, ...(more && V.next ? {pageToken:V.next} : {})}, 100);
-    const vids = (j.items || []).filter(i => i.id.kind === 'youtube#video');
-    if (!more) V.chans = (j.items || []).filter(i => i.id.kind === 'youtube#channel').map(i => ({id:i.id.channelId, title:i.snippet.title, thumb:i.snippet.thumbnails?.default?.url || ''}));
-    const stats = {};
-    if (vids.length){
-      const s2 = await api('videos', {part:'statistics,contentDetails', id:vids.map(i => i.id.videoId).join(',')});
-      for (const it of s2.items || []) stats[it.id] = it;
-    }
-    V.items.push(...vids.map(i => remember({id:i.id.videoId, title:decodeHtml(i.snippet.title), ch:i.snippet.channelId, chTitle:decodeHtml(i.snippet.channelTitle),
-      date:i.snippet.publishedAt, desc:i.snippet.description, thumb:i.snippet.thumbnails?.medium?.url || '',
-      type:i.snippet.liveBroadcastContent && i.snippet.liveBroadcastContent !== 'none' ? 'live' : 'video',
-      views:stats[i.id.videoId]?.statistics?.viewCount, likes:stats[i.id.videoId]?.statistics?.likeCount, duration:fmtDur(stats[i.id.videoId]?.contentDetails?.duration)})));
-    V.next = j.nextPageToken || '';
-  } catch(e){ V.err = e.message; }
-  V.loading = false;
-  if (view === V) render();
 }
 function decodeHtml(t){ const d = document.createElement('textarea'); d.innerHTML = t || ''; return d.value; }
 async function followChannel(){
@@ -1002,30 +1026,60 @@ function cleanFilter(f){
   return (o.inc || o.exc || o.ai || !o.types.video || !o.types.short || !o.types.live) ? o : null;
 }
 const hasF = f => !!cleanFilter(f);
-function levelOk(f, v){
-  if (!f) return true;
-  if (f.types && f.types[v.type || 'video'] === false) return false;
-  const text = norm(v.title + ' ' + (v.desc || ''));
+// Même logique que le worker. Renvoie true (passe), false (masquée) ou null (impossible de savoir pour l'instant :
+// une vidéo annoncée à l'instant n'a pas encore de description, et son type « video? » peut encore être un live).
+// why reçoit la raison d'un masquage, pour l'expliquer dans le fil.
+function levelCheck(f, v){
+  if (!f) return {ok:true};
+  const descKnown = !v.partial, ty = f.types || {}, TN = {video:'les vidéos', short:'les Shorts', live:'les lives'};
+  let unknown = false;
+  if (v.type === 'video?'){
+    if (ty.video === false && ty.live === false) return {ok:false, why:'vidéos et lives masqués'};
+    if ((ty.video === false) !== (ty.live === false)) unknown = true;
+  } else if (ty[v.type || 'video'] === false) return {ok:false, why:TN[v.type || 'video'] + ' sont masqués'};
+  const title = norm(v.title), desc = norm(v.desc || '');
   const inc = words(f.inc), exc = words(f.exc);
-  if (inc.length && !inc.some(w => text.includes(w))) return false;
+  if (inc.length && !inc.some(w => title.includes(w))){
+    if (!descKnown) unknown = true;
+    else if (!inc.some(w => desc.includes(w))) return {ok:false, why:'ne contient aucun des mots « ' + f.inc + ' »'};
+  }
   // « Masquer si contient » : dans le titre, la description, ou les deux
-  const excText = f.excIn === 'title' ? norm(v.title) : f.excIn === 'desc' ? norm(v.desc || '') : text;
-  if (exc.some(w => excText.includes(w))) return false;
-  return true;
+  if (exc.length){
+    const w1 = f.excIn !== 'desc' && exc.find(w => title.includes(w));
+    if (w1) return {ok:false, why:'mot « ' + w1 + ' » dans le titre'};
+    if (f.excIn !== 'title'){
+      if (!descKnown) unknown = true;
+      else { const w2 = exc.find(w => desc.includes(w)); if (w2) return {ok:false, why:'mot « ' + w2 + ' » dans la description'}; }
+    }
+  }
+  return {ok:unknown ? null : true};
 }
-function levelsFor(v){
+const levelOk = (f, v) => levelCheck(f, v).ok !== false;
+function levelsNamed(v){
   const ch = S.channels.find(c => c.id === v.ch);
-  return [S.filters.global, ch?.cat && S.filters.cats[ch.cat], S.filters.chans[v.ch]].filter(Boolean);
+  const cat = ch?.cat && S.categories.find(c => c.id === ch.cat);
+  return [[S.filters.global, 'Filtre global'], [ch?.cat && S.filters.cats[ch.cat], 'Catégorie ' + (cat?.name || '')], [S.filters.chans[v.ch], 'Filtre de la chaîne']].filter(x => x[0]);
 }
+function levelsFor(v){ return levelsNamed(v).map(x => x[0]); }
 function hash(t){ let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
 const aiKey = (rule, id) => hash(rule) + ':' + id;
 let aiBusy = false, aiOff = false, aiWarned = false;
-function visible(v){
-  const lv = levelsFor(v);
-  if (!lv.every(l => levelOk(l, v))) return false;
-  for (const l of lv) if (l.ai && S.aiCache[aiKey(l.ai, v.id)] === 0) return false;
-  return true;
+// état complet d'une vidéo face à tes filtres : masquée (et pourquoi), ou visible mais pas encore vérifiable
+function filterState(v){
+  const reasons = []; let unsure = false, aiWait = false;
+  for (const [l, name] of levelsNamed(v)){
+    const c = levelCheck(l, v);
+    if (c.ok === false) reasons.push(name + ' · ' + c.why);
+    else if (c.ok === null) unsure = true;
+    if (l.ai && c.ok !== false){
+      const a = S.aiCache[aiKey(l.ai, v.id)];
+      if (a === 0) reasons.push(name + ' · refusée par le filtre IA');
+      else if (a === undefined) aiWait = true;
+    }
+  }
+  return {hidden:reasons.length > 0, reasons, unsure, aiWait};
 }
+function visible(v){ return !filterState(v).hidden; }
 function filtersPayload(){
   return {global:cleanFilter(S.filters.global), cats:S.filters.cats, chans:S.filters.chans, chanCat:Object.fromEntries(S.channels.map(c => [c.id, c.cat || '']))};
 }
@@ -1035,6 +1089,7 @@ async function runAI(){
   for (const ch of S.channels) for (const v of S.videos[ch.id] || []){
     const lv = levelsFor(v);
     if (!lv.every(l => levelOk(l, v))) continue;          // les mots-clés d'abord : l'IA ne voit que ce qui passe
+    if (v.partial) continue;                              // l'IA attend la description complète de la vidéo
     for (const l of lv) if (l.ai && !(aiKey(l.ai, v.id) in S.aiCache)){
       if (!jobs.has(l.ai)) jobs.set(l.ai, []);
       jobs.get(l.ai).push(v);
@@ -1074,25 +1129,37 @@ function openFilter(kind, id){
   $('#sheet').innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Filtres">
     <div class="shead"><div><h2 style="margin:0">Filtres</h2><div class="muted small">${esc(fTitle(fTarget))}</div></div>
       <button class="icon" data-act="fClose" aria-label="Fermer">✕</button></div>
-    <h3>Afficher</h3>
-    <div class="types">${TYPES.map(([k, l]) => `<label class="tchip"><input type="checkbox" id="ft_${k}" ${ty[k] === false ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div>
-    <h3>Doit contenir au moins un de ces mots</h3>
+    <h3 id="fTypesLbl">Afficher</h3>
+    <div class="types" role="group" aria-labelledby="fTypesLbl">${TYPES.map(([k, l]) => `<label class="tchip"><input type="checkbox" id="ft_${k}" ${ty[k] === false ? '' : 'checked'}><span>${l}</span></label>`).join('')}</div>
+    <h3><label for="fInc">Doit contenir au moins un de ces mots</label></h3>
     <input id="fInc" value="${esc(f.inc || '')}" placeholder="minecraft, survie" autocomplete="off" autocapitalize="off">
-    <h3>Masquer si contient</h3>
+    <h3><label for="fExc">Masquer si contient</label></h3>
     <input id="fExc" value="${esc(f.exc || '')}" placeholder="sponsor, réaction" autocomplete="off" autocapitalize="off">
     <div class="muted small" style="margin:10px 0 6px">Chercher ces mots dans :</div>
     <div class="types" role="radiogroup" aria-label="Où chercher les mots à masquer">
       ${[['title', 'Titre'], ['desc', 'Description'], ['both', 'Les deux']].map(([k, l]) => `<label class="tchip"><input type="radio" name="fExcIn" value="${k}" ${(f.excIn || 'both') === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}
     </div>
     <p class="muted small">Sépare les mots par des virgules. « Doit contenir » cherche toujours dans le titre et la description.</p>
-    <h3>Filtre IA</h3>
+    <h3><label for="fAi">Filtre IA</label></h3>
     <textarea id="fAi" rows="3" placeholder="Ex : seulement les vidéos de survie, pas les réactions ni les annonces">${esc(f.ai || '')}</textarea>
     <p class="muted small">L’IA ne trie que les vidéos qui passent déjà les filtres de mots, pour économiser.${aiOff ? ' <span style="color:var(--signal)">L’IA n’est pas encore activée sur ton worker (voir Réglages → Filtres).</span>' : ''}</p>
     <div class="row" style="margin-top:16px"><button class="primary" data-act="fSave">Enregistrer</button><button data-act="fClear">Effacer ce filtre</button></div>
   </div>`;
-  $('#sheet').classList.add('open');
+  $('#sheet').classList.add('open'); focusSheet();
 }
-function closeSheet(){ $('#sheet').classList.remove('open'); fTarget = null; sheetVid = null; }
+// fenêtres (filtres, fiche vidéo) : le focus entre dans la fenêtre, y reste avec Tab / Maj+Tab, et revient au bouton d'origine
+let sheetOpener = null;
+const focusables = root => [...root.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(el => !el.disabled && el.offsetParent !== null);
+function focusSheet(){
+  const sh = $('#sheet');
+  sheetOpener = document.activeElement && document.activeElement !== document.body ? document.activeElement : sheetOpener;
+  setTimeout(() => { const f = focusables(sh); (f.find(el => el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'radio') || f[0])?.focus({preventScroll:true}); }, 30);
+}
+function closeSheet(){
+  $('#sheet').classList.remove('open'); fTarget = null; sheetVid = null;
+  const back = sheetOpener; sheetOpener = null;
+  if (back && document.contains(back)) back.focus({preventScroll:true});
+}
 function markSeen(id){
   if (S.seen[id]) return;
   S.seen[id] = 1; delete S.inbox[id]; S.vu[id] = Date.now(); save();
@@ -1116,12 +1183,12 @@ function saveFilter(clear){
 function tickDates(){
   if (document.hidden) return;
   document.querySelectorAll('time[data-t]').forEach(el => { const t = ago(el.dataset.t); if (el.textContent !== t) el.textContent = t; });
-  const lc = $('#lastChk'); if (lc) lc.textContent = 'Dernière vérification ' + (S.lastCheck ? ago(S.lastCheck) : ': jamais');
+  const lc = $('#lastChk'); if (lc) lc.textContent = lastChkText();
 }
 setInterval(tickDates, 15000);
 
 /* ---------- Synchro entre appareils (code à copier) ---------- */
-// Ce qui voyage d'un appareil à l'autre : tes chaînes, catégories, favoris, filtres, réglages et ta clé Google.
+// Ce qui voyage d'un appareil à l'autre : tes chaînes, catégories, favoris, filtres et réglages. La clé Google reste sur chaque appareil.
 function pruneVu(){
   const lim = Date.now() - 30 * 86400000;
   for (const k in S.vu) if (S.vu[k] < lim) delete S.vu[k];
@@ -1130,39 +1197,104 @@ function syncPayload(){
   pruneVu();
   return {
     channels:S.channels.map(({id, title, thumb, uploads, cat, fav}) => ({id, title, thumb, uploads, cat, fav})),
-    categories:S.categories, filters:S.filters, intervalSec:S.intervalSec, apiKey:S.apiKey,
+    categories:S.categories, filters:S.filters, intervalSec:S.intervalSec,
     // les nouveautés voyagent aussi : mêmes « Nouveau » sur tous tes appareils
     inbox:Object.values(S.inbox).filter(v => !S.seen[v.id]).sort((a, b) => a.id < b.id ? -1 : 1)
       .map(({id, title, thumb, date, ch, type, desc}) => ({id, title, thumb, date, ch, type, desc:(desc || '').slice(0, 200)})),
     vu:Object.fromEntries(Object.entries(S.vu).sort()),
   };
 }
-let syncTimer2 = null, syncBusy = false, lastPushed = '';
+let syncTimer2 = null, syncBusy = false, lastPushed = '', syncRetry = 0;
+const syncBase = () => { try { return JSON.parse(S.sync?.last || '{}'); } catch(e){ return {}; } };
 function scheduleSync(){
   const json = JSON.stringify(syncPayload());
   if (json === (S.sync.last || '') ) return;
   clearTimeout(syncTimer2);
   syncTimer2 = setTimeout(pushSync, 2500);
 }
+// Fusion à trois : « base » = dernière version commune, « mine » = cet appareil, « theirs » = l'autre appareil.
+// Pour chaque chaîne, catégorie et filtre, on garde le côté qui a changé par rapport à la base.
+// Règle : une suppression gagne (si un appareil supprime une chaîne pendant que l'autre change son filtre, la chaîne et son filtre disparaissent).
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const pick = (base, mine, theirs) => same(mine, base) ? theirs : mine;
+function mergeList(base = [], mine = [], theirs = []){
+  const B = new Map(base.map(x => [x.id, x])), M = new Map(mine.map(x => [x.id, x])), T = new Map(theirs.map(x => [x.id, x]));
+  const keep = id => (M.has(id) && T.has(id)) || (!B.has(id) && (M.has(id) || T.has(id)));
+  const sameOrder = (a, b) => same(a.map(x => x.id).filter(id => B.has(id)), b.map(x => x.id).filter(id => B.has(id)));
+  const order = sameOrder(mine, base) ? [...theirs, ...mine] : [...mine, ...theirs];   // l'appareil qui a réordonné impose l'ordre
+  const out = [], seen = new Set();
+  for (const x of order){
+    if (seen.has(x.id) || !keep(x.id)) continue;
+    seen.add(x.id);
+    const b = B.get(x.id), m = M.get(x.id), t = T.get(x.id);
+    if (!m || !t) { out.push(m || t); continue; }
+    const o = {...t};
+    for (const k of new Set([...Object.keys(m), ...Object.keys(t)])) o[k] = pick(b?.[k], m[k], t[k]);
+    out.push(o);
+  }
+  return out;
+}
+function mergeMap(base = {}, mine = {}, theirs = {}, alive){
+  const out = {};
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])){
+    if (alive && !alive(k)) continue;
+    const inM = k in mine, inT = k in theirs, inB = k in base;
+    if (inB && (!inM || !inT)){ const v = inM ? mine[k] : theirs[k]; if (!same(v, base[k])) out[k] = v; continue; }   // effacé d'un côté, modifié de l'autre : la modification gagne
+    const v = pick(base[k], mine[k], theirs[k]); if (v != null) out[k] = v;
+  }
+  return out;
+}
+function mergeSync(base, mine, theirs){
+  const channels = mergeList(base.channels, mine.channels, theirs.channels);
+  const ids = new Set(channels.map(c => c.id));
+  const categories = mergeList(base.categories, mine.categories, theirs.categories);
+  const cats = new Set(categories.map(c => c.id));
+  for (const c of channels) if (c.cat && !cats.has(c.cat)) c.cat = '';
+  const bf = base.filters || {}, mf = mine.filters || {}, tf = theirs.filters || {};
+  const filters = {global:pick(bf.global, mf.global, tf.global) || null,
+    cats:mergeMap(bf.cats, mf.cats, tf.cats, k => cats.has(k)), chans:mergeMap(bf.chans, mf.chans, tf.chans, k => ids.has(k))};
+  const vu = {...(theirs.vu || {})}; for (const [k, t] of Object.entries(mine.vu || {})) if (!vu[k] || vu[k] < t) vu[k] = t;
+  const inbox = new Map(); for (const v of [...(theirs.inbox || []), ...(mine.inbox || [])]) if (!vu[v.id] && ids.has(v.ch)) inbox.set(v.id, v);
+  return {channels, categories, filters, intervalSec:pick(base.intervalSec, mine.intervalSec, theirs.intervalSec), inbox:[...inbox.values()], vu};
+}
+function stopSyncRevoked(){
+  S.sync = null; save(); render(true);
+  toast('Le code de synchro a été révoqué : cet appareil garde ses chaînes mais ne se synchronise plus.');
+}
 async function pushSync(){
   if (!S.sync?.code || syncBusy) return;
-  const json = JSON.stringify(syncPayload());
+  let json = JSON.stringify(syncPayload());
   if (json === S.sync.last) return;
   syncBusy = true;
   try {
-    const res = await wkPost('acctsave', {code:S.sync.code, data:JSON.parse(json)}, true);
-    S.sync.updated = res.updated; S.sync.last = json;
+    // keepalive (envoi qui survit à la fermeture de la page) est limité à 64 Ko : on ne l'utilise que si la page se ferme
+    const bg = document.hidden && json.length < 60000;
+    let res = await wkPost('acctsave', {code:S.sync.code, rev:S.sync.rev ?? 0, data:JSON.parse(json)}, bg);
+    if (res.conflict){
+      // un autre appareil a écrit entre-temps : on fusionne les deux versions, puis on renvoie
+      applySync(mergeSync(syncBase(), JSON.parse(json), res.data));
+      S.sync.rev = res.rev; S.sync.last = JSON.stringify(res.data);
+      json = JSON.stringify(syncPayload());
+      res = await wkPost('acctsave', {code:S.sync.code, rev:res.rev, data:JSON.parse(json)}, bg);
+      if (res.conflict) throw new Error('conflit, nouvel essai bientôt');
+      render(true);
+    }
+    S.sync.updated = res.updated; S.sync.rev = res.rev; S.sync.last = json; syncRetry = 0;
     localStorage.setItem(KEY, JSON.stringify(S));
-  } catch(e){ toast('Synchro : ' + e.message); }
+  } catch(e){
+    if (/introuvable|révoqué/.test(e.message)) { syncBusy = false; return stopSyncRevoked(); }
+    // les changements restent sur l'appareil ; on réessaie (10 s, 20 s, 40 s… jusqu'à 5 min)
+    syncRetry++; clearTimeout(syncTimer2); syncTimer2 = setTimeout(pushSync, Math.min(300000, 5000 * 2 ** syncRetry));
+    if (syncRetry === 1) toast('Synchro en attente : ' + (/injoignable/.test(e.message) ? 'pas de connexion au worker, je réessaie tout seul' : e.message));
+  }
   syncBusy = false;
 }
 function applySync(data){
   const old = Object.fromEntries(S.channels.map(c => [c.id, c]));
-  S.channels = (data.channels || []).map(c => ({...c, init:old[c.id]?.init || false}));
+  S.channels = (data.channels || []).map(c => ({...c, init:old[c.id]?.init || false, newest:old[c.id]?.newest}));
   S.categories = data.categories || [];
   S.filters = Object.assign({global:null, cats:{}, chans:{}}, data.filters || {});
   if (data.intervalSec) S.intervalSec = data.intervalSec;
-  if (data.apiKey) S.apiKey = data.apiKey;
   for (const id in S.videos) if (!S.channels.some(c => c.id === id)) delete S.videos[id];
   // fusion des nouveautés : ce qui est nouveau d'un côté le devient de l'autre, ce qui est « Vu » quelque part disparaît partout
   for (const [k, t] of Object.entries(data.vu || {})) if (!S.vu[k] || S.vu[k] < t) S.vu[k] = t;
@@ -1178,8 +1310,9 @@ async function pullSync(){
   try {
     const acc = await wk({acctget:S.sync.code});
     if (acc.updated > (S.sync.updated || 0)){
-      applySync(acc.data);
-      S.sync.updated = acc.updated; S.sync.last = JSON.stringify(acc.data);
+      const mine = syncPayload(), base = syncBase();
+      applySync(same(mine, base) || !S.sync.last ? acc.data : mergeSync(base, mine, acc.data));   // changements locaux pas encore envoyés : on les garde
+      S.sync.updated = acc.updated; S.sync.rev = acc.rev; S.sync.last = JSON.stringify(acc.data);
       scheduleSync();   // si cet appareil avait des nouveautés en plus, on les renvoie
       localStorage.setItem(KEY, JSON.stringify(S));
       syncPush();
@@ -1188,7 +1321,7 @@ async function pullSync(){
       refreshAll();
       toast('Synchronisé avec ton autre appareil');
     }
-  } catch(e){}
+  } catch(e){ if (/introuvable|révoqué/.test(e.message)) stopSyncRevoked(); }
 }
 const syncCodeText = () => S.sync ? `${S.sync.code}@${new URL(S.workerUrl).host}` : '';
 const syncLink = () => siteUrl() + '#sync=' + encodeURIComponent(syncCodeText());
@@ -1196,7 +1329,7 @@ async function createSync(){
   if (!S.workerUrl) throw new Error('Configure d’abord ton worker');
   const data = syncPayload();
   const res = await wkPost('acctnew', {data});
-  S.sync = {code:res.code, updated:res.updated, last:JSON.stringify(data)};
+  S.sync = {code:res.code, updated:res.updated, rev:res.rev ?? 1, last:JSON.stringify(data)};
   save();
 }
 async function joinSync(text){
@@ -1209,13 +1342,20 @@ async function joinSync(text){
   if (!S.workerUrl) throw new Error('Il manque l’adresse du worker : colle le code complet (avec le @)');
   try {
     const acc = await wk({acctget:code});
+    if (S.channels.length && !confirm(`Rejoindre cette synchro remplace les ${S.channels.length} chaîne(s), catégories et filtres de cet appareil par ceux de ton autre appareil (${(acc.data.channels || []).length} chaîne(s)). Ta clé Google reste ici. Continuer ?`)){
+      S.workerUrl = prevWorker; const e = new Error('Synchro annulée : rien n’a changé'); e.cancel = true; throw e;
+    }
     applySync(acc.data);
-    S.sync = {code, updated:acc.updated, last:JSON.stringify(syncPayload())};
+    S.sync = {code, updated:acc.updated, rev:acc.rev ?? 0, last:JSON.stringify(acc.data)};
     localStorage.setItem(KEY, JSON.stringify(S));
   } catch(e){ S.workerUrl = prevWorker; throw e; }
   syncPush(); refreshAll();
 }
 function stopSync(){ S.sync = null; save(); }
+async function revokeSync(){
+  await wkPost('acctrevoke', {code:S.sync.code});
+  S.sync = null; save();
+}
 async function copyText(t, msg){
   try { await navigator.clipboard.writeText(t); toast(msg); }
   catch(e){ prompt('Copie ce texte :', t); }
@@ -1233,11 +1373,11 @@ async function runDiag(){
   let ping;
   try { ping = await wk({ping:1}); add(true, 'Worker joignable'); }
   catch(e){ return add(false, 'Worker joignable', esc(e.message)); }
-  add((ping.v || 0) >= 11, 'Worker à jour', (ping.v || 0) >= 11 ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
+  add((ping.v || 0) >= WORKER_MIN, 'Worker à jour', (ping.v || 0) >= WORKER_MIN ? '' : 'Recolle le nouveau worker.js.' + tuto('update'));
   if (!add(!!ping.push, 'Stockage KV « MONFIL » relié', ping.push ? '' : 'Ajoute la liaison KV au worker.' + tuto('notifs'))) return;
   const cronOk = ping.cron && Date.now() - ping.cron < 2 * 3600000;
-  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= 11 ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
-  if ((ping.v || 0) >= 11 && cronOk){
+  add(!!cronOk, 'Vérification chaque minute (Cron) active', cronOk ? `vue ${ago(ping.cron)}` : (ping.v >= WORKER_MIN ? 'Ajoute le Cron « Minute(s) : 1 ». Si tu viens de le faire, attends 2 minutes et relance le diagnostic.' + tuto('notifs') : 'Recolle d’abord le nouveau worker.js, puis relance le diagnostic.'));
+  if ((ping.v || 0) >= WORKER_MIN && cronOk){
     const n = ping.instant || 0, tot = S.channels.length;
     add(n > 0, 'Notifications instantanées de YouTube', n >= tot ? `${n} chaîne(s) branchée(s) : les notifs arrivent en quelques secondes ou minutes` : n > 0 ? `${n} / ${tot} chaînes branchées, les autres arrivent (5 par minute)` : 'Ça se met en place tout seul en quelques minutes après la mise à jour du worker. Relance le diagnostic plus tard.');
   }
@@ -1331,10 +1471,10 @@ const TUTOS = [
     <li>Il faut le stockage KV de ton worker (étapes 1 à 4 du tutoriel « Activer les notifications »).</li>
     <li>Sur l’appareil qui a déjà tes chaînes : Réglages → <b>Synchro entre appareils</b> → <b>Créer mon code de synchro</b>.</li>
     <li>Appuie sur <b>Copier le lien</b> (ou <b>Partager</b>) et envoie-le-toi sur ton autre appareil.</li>
-    <li>Sur l’autre appareil, ouvre ce lien : le site se configure tout seul (worker, chaînes, catégories, filtres, clé Google).</li>
+    <li>Sur l’autre appareil, ouvre ce lien : le site se configure tout seul (worker, chaînes, catégories, filtres). Ta clé Google ne voyage pas : recolle-la dans Réglages si tu veux les pages de chaînes complètes.</li>
     <li>Sans lien : Réglages → colle le code complet (<b>ABCD-EFGH@ton-worker…</b>) → <b>Rejoindre</b>.</li>
     <li>Ensuite, tout changement sur un appareil arrive sur l’autre la prochaine fois que tu l’ouvres.</li>
-    <li>Garde ce code pour toi : il donne accès à ta liste et à ta clé Google.</li>
+    <li>Garde ce code pour toi : il donne accès à ta liste. Si quelqu’un l’a vu, utilise « Révoquer le code » puis crée-en un nouveau.</li>
     <li>Sur iPhone, ouvre le lien dans Safari puis installe le site sur l’écran d’accueil, ou colle le code directement dans l’app installée.</li>
   </ol>`],
   ['backup', 'Sauvegarder et changer d’appareil', 'Pour retrouver ta liste sur un autre téléphone ou ordinateur.', `<ol>
@@ -1421,6 +1561,16 @@ const empty = (icon, title, text, goTab, btn) => `<div class="empty"><div class=
 
 // bg = redessin automatique (vérification en arrière-plan) : on ne doit jamais effacer ce que tu tapes
 let lastSig = '';
+// ce que le pied du fil dit de la fraîcheur : dernière lecture réussie, chaînes en échec, âge des données
+function lastChkText(){
+  const I = S.checkInfo || {};
+  let t = S.lastOk ? 'Dernière lecture réussie ' + ago(S.lastOk) : (S.lastCheck ? 'Aucune lecture réussie pour l’instant' : 'Pas encore vérifié');
+  if (S.lastCheck && S.lastOk && S.lastCheck - S.lastOk > 30000) t += ' (dernier essai ' + ago(S.lastCheck) + ' : échec)';
+  if (I.failed && I.ok) t += ` · ${I.failed} chaîne(s) pas relue(s) au dernier essai${/429|freine/.test(I.err || '') ? ' (YouTube freine)' : ''}`;
+  else if (I.failed && !I.ok && I.err) t += ' · ' + (/429|freine/.test(I.err) ? 'YouTube freine les demandes' : I.err);
+  if (I.oldest && Date.now() - I.oldest > 5 * 60000) t += ' · le flux de certaines chaînes date de ' + Math.round((Date.now() - I.oldest) / 60000) + ' min (les nouvelles vidéos arrivent quand même tout de suite par les notifications instantanées)';
+  return t;
+}
 function feedSig(){ return feedList().vids.map(v => v.id + (S.seen[v.id] ? 's' : '')).join(','); }
 function paintHeader(){
   const n = unseenCount();
@@ -1429,7 +1579,7 @@ function paintHeader(){
   $('#tabs').innerHTML = [['feed', 'Nouveautés' + cnt('n', n, '')], ['channels', 'Chaînes'], ['settings', 'Réglages']]
     .map(([id, label]) => `<button class="tab ${tab === id ? 'active' : ''}" data-act="tab" data-id="${id}">${label}</button>`).join('');
   $('#tagline').textContent = !ready() ? 'À configurer' : S.channels.length ? `${S.channels.length} chaîne${S.channels.length > 1 ? 's' : ''} sous surveillance` : 'Aucune chaîne suivie';
-  const lc = $('#lastChk'); if (lc) lc.textContent = 'Dernière vérification ' + (S.lastCheck ? ago(S.lastCheck) : ': jamais');
+  const lc = $('#lastChk'); if (lc) lc.textContent = lastChkText();
   moveInd();
 }
 // bg = vérification automatique en arrière-plan : elle ne touche JAMAIS à la page que tu lis.
@@ -1475,8 +1625,17 @@ function moveInd(){
 }
 addEventListener('resize', moveInd);
 addEventListener('keydown', e => {
+  const sh = $('#sheet'), open = sh.classList.contains('open');
+  if (e.key === 'Tab' && open){
+    const f = focusables(sh); if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (!sh.contains(document.activeElement)){ e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    return;
+  }
   if (e.key !== 'Escape') return;
-  if ($('#sheet').classList.contains('open')) closeSheet(); else if (view) goBack();
+  if (open) closeSheet(); else if (view) goBack();
 });
 
 function feedList(){
@@ -1506,7 +1665,7 @@ function renderFeed(){
   else if (!vids.length && busy && !Object.keys(S.videos).length) h += skeleton();
   else if (!vids.length) h += S.onlyNew ? empty('📡', 'Tu es à jour', 'Aucune nouvelle vidéo pour l’instant. Le tracker continue de surveiller tes chaînes.') : empty('🔭', 'Aucune vidéo ici', 'Ce filtre ne contient rien pour l’instant.');
   else h += groupedList(vids, byId);
-  h += `<p class="muted small center foot" id="lastChk">Dernière vérification ${S.lastCheck ? ago(S.lastCheck) : ': jamais'}</p>
+  h += `<p class="muted small center foot chk" id="lastChk">${esc(lastChkText())}</p>
     <p class="foot2">Projet personnel Turbonix Entertainment, non affilié à YouTube ni à Google.</p>`;
   return h;
 }
@@ -1529,6 +1688,10 @@ function applyChSearch(){
 function renderChannels(){
   let h = S.channels.length ? `<div class="searchbar"><input id="chSearch" type="search" value="${esc(chQuery)}" placeholder="Rechercher dans mes ${S.channels.length} chaîne${S.channels.length > 1 ? 's' : ''}" autocomplete="off" autocapitalize="off" aria-label="Rechercher dans mes chaînes"></div>
     <p id="chNoRes" class="muted center" hidden>Aucune de tes chaînes ne correspond.</p>` : '';
+  if (!ready()) h += `<section class="card" style="border-color:var(--signal)"><h2>D’abord, choisis où lire les vidéos</h2>
+    <p class="muted small">Le site a besoin d’une source pour trouver les chaînes et leurs vidéos.</p>
+    <div class="row"><button class="primary" data-act="goSetup" data-id="workerInput">Configurer le worker (gratuit, sans clé)</button>
+    <button data-act="goSetup" data-id="keyInput">Utiliser une clé Google</button></div></section>`;
   h += `<section class="card"><h2>Ajouter une chaîne</h2>
     <form id="addForm" class="row"><input id="chInput" placeholder="@nom ou lien de la chaîne" autocomplete="off" autocapitalize="off">
     <select id="chCat">${catOpts('')}</select><button class="primary" id="addBtn">Ajouter</button></form>
@@ -1595,13 +1758,13 @@ function qbar(used, max){
 function renderQuotas(){
   const g = quotaUsed(), u = usage();
   const sinceUtc = Math.floor((Date.now() - new Date(utcDay() + 'T00:00:00Z')) / 60000);
-  const cron = S.workerUrl && S.push ? sinceUtc : 0;
+  const cron = S.workerUrl ? sinceUtc : 0;     // le Cron tourne une fois par minute pour TON worker, quel que soit le nombre d'appareils
   const wkTotal = u.wk + cron;
   return `<section class="card"><h2>Mes quotas du jour</h2>
     <div class="qrow"><div class="qhead"><b>Clé API Google</b><span>${g.toLocaleString('fr-FR')} / 10 000 unités</span></div>${qbar(g, QUOTA_MAX)}
       <p class="muted small">${S.apiKey ? 'Utilisée par les pages de chaînes et les stats des vidéos.' : 'Aucune clé enregistrée : rien n’est consommé.'} Remise à zéro à ${hhmm(nextReset('America/Los_Angeles'))}.</p></div>
     <div class="qrow"><div class="qhead"><b>Worker Cloudflare</b><span>≈ ${wkTotal.toLocaleString('fr-FR')} / 100 000 requêtes</span></div>${qbar(wkTotal, 100000)}
-      <p class="muted small">${u.wk.toLocaleString('fr-FR')} depuis cet appareil${cron ? `, plus environ ${cron.toLocaleString('fr-FR')} pour les notifications (une vérification par minute)` : ''}. Remise à zéro à ${hhmm(nextReset('UTC'))}.</p></div>
+      <p class="muted small">${u.wk.toLocaleString('fr-FR')} depuis cet appareil${cron ? `, plus environ ${cron.toLocaleString('fr-FR')} exécutions du Cron (une par minute, comptée une seule fois pour ton worker) et quelques annonces de YouTube` : ''}. Remise à zéro à ${hhmm(nextReset('UTC'))}.</p></div>
     <div class="qrow"><div class="qhead"><b>Filtre IA</b><span>${u.ai} appel${u.ai > 1 ? 's' : ''}</span></div>
       <p class="muted small">Chaque appel juge jusqu’à 10 vidéos. Cloudflare offre 10 000 « neurones » par jour ; le chiffre exact est dans ton tableau de bord Cloudflare → Workers AI.</p></div>
     <div class="qrow"><div class="qhead"><b>Stockage des notifications</b><span>Très faible</span></div>
@@ -1616,18 +1779,22 @@ function renderSettings(){
     <p class="muted small">Gratuit, sans clé Google et sans quota YouTube.</p>
     <div class="row"><input id="workerInput" value="${esc(S.workerUrl)}" placeholder="https://mon-fil.tonpseudo.workers.dev" autocomplete="off" autocapitalize="off">
     <button class="primary" data-act="saveWorker">Enregistrer</button></div>
+    ${workerErr ? `<p class="small" role="alert" style="color:var(--signal)">${esc(workerErr)}</p>` : ''}
     ${tl('worker', 'Tutoriel : créer ton worker')}</section>
   <section class="card"><h2>Clé API Google ${S.apiKey ? '<span class="ok small">✓ enregistrée</span>' : ''}</h2>
-    <p class="muted small">Pour les pages de chaînes complètes (bannière, abonnés, toutes les vidéos) et les vues et likes. Elle reste uniquement dans ton navigateur.</p>
-    <div class="row"><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
+    <p class="muted small">Pour les pages de chaînes complètes (bannière, abonnés, toutes les vidéos) et les vues et likes. Elle reste uniquement sur cet appareil : ni la synchro ni la sauvegarde ne l’emportent.</p>
+    <div class="row"><label for="keyInput" class="sr">Clé API Google</label><input id="keyInput" type="password" value="${esc(S.apiKey)}" placeholder="AIza…" autocomplete="off">
     <button data-act="saveKey">Enregistrer</button></div>
+    ${keyErr ? `<p class="small" role="alert" style="color:var(--signal)">${esc(keyErr)}</p>` : ''}
+    ${S.apiKey ? '<button class="linkbtn" data-act="clearKey">Effacer la clé</button>' : ''}
     ${tl('google', 'Tutoriel : obtenir ou retrouver ta clé')}</section>
   <section class="card"><h2>Synchro entre appareils</h2>
-    ${S.sync ? `<p class="muted small">Tes chaînes, catégories, favoris, filtres et ta clé Google se synchronisent tout seuls entre tes appareils.</p>
+    ${S.sync ? `<p class="muted small">Tes chaînes, catégories, favoris, filtres et nouveautés se synchronisent tout seuls entre tes appareils. Ta clé Google n’est jamais envoyée : colle-la sur chaque appareil.</p>
       <div class="synccode" aria-label="Ton code de synchro">${esc(S.sync.code)}<small>${esc('@' + new URL(S.workerUrl).host)}</small></div>
       <div class="row" style="justify-content:center"><button class="primary" data-act="syncLink">Copier le lien</button><button data-act="syncCopy">Copier le code</button>${navigator.share ? '<button data-act="syncShare">Partager</button>' : ''}</div>
       <p class="muted small center">Sur ton autre appareil, ouvre le lien (ou colle le code complet dans Réglages). Dernière synchro ${S.sync.updated ? ago(S.sync.updated) : ': jamais'}.</p>
-      <div class="center"><button class="linkbtn" data-act="syncStop">Arrêter la synchro sur cet appareil</button></div>`
+      <div class="center"><button class="linkbtn" data-act="syncStop">Déconnecter cet appareil</button> · <button class="linkbtn" data-act="syncRevoke">Révoquer le code (tous les appareils)</button></div>
+      <p class="muted small center">Si quelqu’un d’autre a vu ton code, révoque-le puis crée-en un nouveau.</p>`
     : `<p class="muted small">Pour ne pas retaper tes chaînes sur chaque appareil : crée un code ici, puis ouvre-le sur l’autre appareil.</p>
       <button class="primary" data-act="syncNew">Créer mon code de synchro</button>
       <div class="row" style="margin-top:12px"><input id="syncInput" placeholder="J’ai déjà un code (ABCD-EFGH@…)" autocomplete="off" autocapitalize="characters"><button data-act="syncJoin">Rejoindre</button></div>`}
@@ -1646,6 +1813,7 @@ function renderSettings(){
       ${[5, 15, 30, 60, 300, 900, 1800, 3600].map(t => `<option value="${t}" ${S.intervalSec === t ? 'selected' : ''}>${fmtInterval(t)}</option>`).join('')}
     </select></div>
     <p class="small" id="quotaInfo">${quotaText()}</p>
+    <p class="muted small">Ce réglage dit à quelle fréquence cet appareil demande les vidéos. Ton worker, lui, relit le flux de YouTube au plus une fois par minute, et toutes les 10 min pour les chaînes branchées aux notifications instantanées (leurs nouvelles vidéos arrivent quand même tout de suite). Vérifier plus souvent ne rend donc pas les vidéos plus fraîches. L’âge réel des données est écrit en bas des Nouveautés.</p>
     <p class="muted small">Seul l’appareil que tu utilises vérifie les vidéos. Un appareil en arrière-plan ou laissé sans y toucher 10 minutes se met en pause, et rattrape tout dès que tu y reviens. Les notifications continuent quand même (c’est ton worker qui les envoie).</p>
     ${!S.push && notifSupported ? `<label class="switch" style="margin-top:10px"><input type="checkbox" data-act="notif" ${S.notif ? 'checked' : ''}> Notifs simples tant que le site est ouvert</label>` : ''}</section>
   <section class="card"><h2>Filtres</h2>
@@ -1723,6 +1891,7 @@ document.addEventListener('click', async e => {
         lastSig = feedSig(); paintHeader();
       }
       break; }
+    case 'goSetup': tab = 'settings'; view = null; render(); setTimeout(() => { const i = document.getElementById(id); if (i){ i.scrollIntoView({block:'center'}); i.focus(); } }, 60); break;
     case 'syncNew':
       el.disabled = true; el.textContent = '…';
       try { await createSync(); toast('Code créé ✔'); } catch(err){ toast(err.message); }
@@ -1734,7 +1903,11 @@ document.addEventListener('click', async e => {
     case 'syncCopy': copyText(syncCodeText(), 'Code copié'); break;
     case 'syncLink': copyText(syncLink(), 'Lien copié'); break;
     case 'syncShare': navigator.share({title:'Ma synchro Sub Tracker', text:'Ouvre ce lien sur ton autre appareil', url:syncLink()}).catch(() => {}); break;
-    case 'syncStop': if (confirm('Arrêter la synchro sur cet appareil ? Tes chaînes restent ici, elles ne se mettront juste plus à jour.')){ stopSync(); render(); } break;
+    case 'syncStop': if (confirm('Déconnecter cet appareil ? Tes chaînes restent ici. Le code continue de marcher sur tes autres appareils.')){ stopSync(); render(); } break;
+    case 'syncRevoke':
+      if (!confirm('Révoquer ce code ? Il ne marchera plus nulle part : tes autres appareils arrêteront de se synchroniser (ils gardent leurs chaînes). Tu pourras créer un nouveau code.')) break;
+      try { await revokeSync(); toast('Code révoqué ✔'); render(); } catch(err){ toast(err.message); }
+      break;
     case 'applyNew': $('#newPill').hidden = true; render(); scrollTo({top:0, behavior:'smooth'}); break;
     case 'pushOn':
       el.disabled = true; el.textContent = '…';
@@ -1785,23 +1958,31 @@ document.addEventListener('click', async e => {
     case 'saveWorker': {
       let u = $('#workerInput').value.trim().replace(/\/+$/, '');
       if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
-      const old = S.workerUrl; S.workerUrl = u;
-      if (!u){ save(); toast('Worker retiré'); render(); break; }
+      const old = S.workerUrl;
+      if (!u){ if (confirm('Retirer l’adresse de ton worker ?')){ S.workerUrl = ''; save(); toast('Worker retiré'); render(); } break; }
       try {
-        await wk({ping:1});
-        save(); toast('Worker connecté ✔');
+        await checkWorker(u);
+        S.workerUrl = u; save(); workerErr = ''; toast('Worker connecté ✔');
         tab = S.channels.length ? 'feed' : 'channels'; render(); refreshAll();
-      } catch(err){ S.workerUrl = old; toast(err.message); }
+      } catch(err){ S.workerUrl = old; workerErr = err.message + (old ? ' L’adresse précédente est gardée.' : ''); render(); }
       break; }
     case 'saveKey': {
       const k = $('#keyInput').value.trim();
-      S.apiKey = k; save();
-      if (!k){ toast('Clé effacée'); render(); break; }
-      try { await api('channels', {part:'id', forHandle:'@YouTube'}); toast('Clé valide ✔'); tab = S.channels.length ? 'feed' : 'channels'; render(); refreshAll(); }
-      catch(err){ toast('Clé refusée : ' + err.message); }
+      if (!k){ toast('Champ vide : pour retirer ta clé, utilise « Effacer la clé »'); break; }
+      if (k === S.apiKey){ toast('C’est déjà ta clé enregistrée'); break; }
+      // on teste la nouvelle clé AVANT de remplacer l'ancienne
+      const prev = S.apiKey; S.apiKey = k;
+      try { await api('channels', {part:'id', forHandle:'@YouTube'}); save(); keyErr = ''; toast('Clé valide ✔'); tab = S.channels.length ? 'feed' : 'channels'; render(); refreshAll(); }
+      catch(err){ S.apiKey = prev; keyErr = 'Clé refusée : ' + err.message + (prev ? ' Ton ancienne clé est gardée.' : ''); render(); }
       break; }
+    case 'clearKey':
+      if (confirm('Effacer ta clé Google de cet appareil ?')){ S.apiKey = ''; keyErr = ''; save(); toast('Clé effacée'); render(); }
+      break;
     case 'export': {
-      const {apiKey, ...data} = S;
+      // liste explicite de ce qui va dans le fichier : jamais la clé Google, l'adresse du worker ni la synchro
+      const data = {format:'subtracker', version:2, exported:new Date().toISOString(),
+        channels:S.channels.map(({id, title, thumb, uploads, cat, fav}) => ({id, title, thumb, uploads, cat, fav})),
+        categories:S.categories, filters:S.filters, intervalSec:S.intervalSec, onlyNew:S.onlyNew, seen:S.seen, vu:S.vu, inbox:S.inbox};
       const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'mon-fil-sauvegarde.json'; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -1833,22 +2014,23 @@ document.addEventListener('change', async e => {
   }
   else if (el.id === 'importFile' && el.files[0]){
     try {
-      const d = JSON.parse(await el.files[0].text());
-      if (!Array.isArray(d.channels)) throw 0;
-      S = Object.assign(defaults(), d, {apiKey:S.apiKey, push:S.push, theme:S.theme, lists:d.lists || S.lists}); save(); tab = 'channels'; render(); syncPush(); toast('Liste importée !');
-    } catch(err){ toast('Fichier invalide'); }
+      let d; try { d = JSON.parse(await el.files[0].text()); } catch(e){ throw new Error('ce n’est pas un fichier de sauvegarde (JSON illisible)'); }
+      const clean = cleanImport(d);
+      const msg = `Importer cette sauvegarde ?\n\n${clean.channels.length} chaîne(s), ${clean.categories.length} catégorie(s), ${Object.keys(clean.filters.chans).length + Object.keys(clean.filters.cats).length + (clean.filters.global ? 1 : 0)} filtre(s).\n\nElle remplace les ${S.channels.length} chaîne(s), catégories et filtres de cet appareil. Ton worker, ta clé Google, tes notifications et ta synchro ne changent pas.`;
+      if (!confirm(msg)) throw new Error('import annulé, rien n’a changé');
+      Object.assign(S, clean);
+      for (const id in S.videos) if (!S.channels.some(c => c.id === id)) delete S.videos[id];
+      save(); tab = 'channels'; render(); syncPush(); scheduleSyncSafe(); toast('Sauvegarde importée ✔'); refreshAll();
+    } catch(err){ toast('Import : ' + (err.message || 'fichier invalide')); }
     el.value = '';
   }
 });
 
 document.addEventListener('submit', async e => {
   e.preventDefault();
-  if (e.target.id === 'searchForm'){
-    const q = $('#sq').value.trim(); if (!q || !view) return;
-    view.q = q; $('#sq').blur(); doSearch(false); return;
-  }
   if (e.target.id === 'addForm'){
     const v = $('#chInput').value.trim(); if (!v) return;
+    if (!ready()){ toast('Choisis d’abord une source : le worker (gratuit) ou une clé Google, juste au-dessus.'); return; }
     const btn = $('#addBtn'); btn.disabled = true; btn.textContent = '…';
     try { await addChannel(v, $('#chCat').value); }
     catch(err){ toast(err.message); btn.disabled = false; btn.textContent = 'Ajouter'; }
@@ -1884,7 +2066,6 @@ document.addEventListener('visibilitychange', () => {
   if (!location.hash.startsWith('#sync=')) return;
   const t = location.hash; history.replaceState(null, '', location.pathname);
   if (S.sync && t.includes(S.sync.code)) return;
-  if (S.channels.length && !confirm('Remplacer les chaînes de cet appareil par celles de ton autre appareil ?')) return;
   try { await joinSync(t); toast('Synchronisé ✔ ' + S.channels.length + ' chaîne(s) récupérée(s)'); tab = 'feed'; view = null; render(); }
   catch(e){ toast(e.message); }
 })();
