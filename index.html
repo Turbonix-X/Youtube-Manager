@@ -389,6 +389,9 @@ main.keep{min-height:var(--keep-h)}
 .unsure{display:inline-block;margin-left:6px;font-size:11.5px;padding:1px 7px;border-radius:6px;background:var(--brume);color:var(--lavande)}
 .why{font-size:12.5px;color:var(--lavande);margin-top:4px}
 .chk{white-space:normal}
+.whyrow{border:1px solid var(--ligne);border-radius:10px;padding:10px 12px;margin:8px 0}
+.hit{margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--brume);font-size:13px;line-height:1.45}
+.hit mark{background:var(--signal);color:#fff;border-radius:3px;padding:0 2px}
 </style>
 </head>
 <body>
@@ -416,7 +419,7 @@ main.keep{min-height:var(--keep-h)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '26 déc. 2026, 20 h';
+const SITE_VERSION = '27 déc. 2026, 15 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -804,7 +807,7 @@ function videoCard(v, chTitle, mode){
     <div class="info"><a class="vt" href="${ytUrl(v.id, v.type)}" target="_blank" rel="noopener" data-vid="${esc(v.id)}">${esc(v.title)}</a>
     <button class="by" data-act="chan" data-id="${esc(v.ch)}">${ch?.thumb ? `<img src="${esc(ch.thumb)}" alt="" loading="lazy">` : ''}<span>${esc(chTitle)}</span></button>
     <div class="when"><time data-t="${esc(v.date)}">${ago(v.date)}</time>${vtype}${!hid && fs.unsure ? '<span class="unsure" title="La description ou le type de cette vidéo ne sont pas encore connus">Filtre non vérifié</span>' : !hid && fs.aiWait && !aiOff ? '<span class="unsure">Tri IA en attente</span>' : ''}</div>
-    ${hid ? `<div class="why">Masquée : ${esc(fs.reasons.join(' ; '))}</div>` : ''}
+    ${hid ? `<div class="why">Masquée : ${esc(fs.reasons.join(' ; '))} <button class="linkbtn" data-act="why" data-id="${esc(v.id)}">Pourquoi exactement ?</button></div>` : ''}
     ${isNew ? `<button class="seenbtn" data-act="seen" data-id="${esc(v.id)}" aria-label="Marquer comme vue">✓ Vu</button>` : ''}</div></div>${btn}</article>`;
 }
 function renderLater(){
@@ -1034,22 +1037,22 @@ function levelCheck(f, v){
   const descKnown = !v.partial, ty = f.types || {}, TN = {video:'les vidéos', short:'les Shorts', live:'les lives'};
   let unknown = false;
   if (v.type === 'video?'){
-    if (ty.video === false && ty.live === false) return {ok:false, why:'vidéos et lives masqués'};
+    if (ty.video === false && ty.live === false) return {ok:false, why:'vidéos et lives masqués', kind:'type'};
     if ((ty.video === false) !== (ty.live === false)) unknown = true;
-  } else if (ty[v.type || 'video'] === false) return {ok:false, why:TN[v.type || 'video'] + ' sont masqués'};
+  } else if (ty[v.type || 'video'] === false) return {ok:false, why:TN[v.type || 'video'] + ' sont masqués', kind:'type'};
   const title = norm(v.title), desc = norm(v.desc || '');
   const inc = words(f.inc), exc = words(f.exc);
   if (inc.length && !inc.some(w => title.includes(w))){
     if (!descKnown) unknown = true;
-    else if (!inc.some(w => desc.includes(w))) return {ok:false, why:'ne contient aucun des mots « ' + f.inc + ' »'};
+    else if (!inc.some(w => desc.includes(w))) return {ok:false, why:'ne contient aucun des mots « ' + f.inc + ' »', kind:'inc'};
   }
   // « Masquer si contient » : dans le titre, la description, ou les deux
   if (exc.length){
     const w1 = f.excIn !== 'desc' && exc.find(w => title.includes(w));
-    if (w1) return {ok:false, why:'mot « ' + w1 + ' » dans le titre'};
+    if (w1) return {ok:false, why:'mot « ' + w1 + ' » dans le titre', kind:'exc', field:'title', word:w1};
     if (f.excIn !== 'title'){
       if (!descKnown) unknown = true;
-      else { const w2 = exc.find(w => desc.includes(w)); if (w2) return {ok:false, why:'mot « ' + w2 + ' » dans la description'}; }
+      else { const w2 = exc.find(w => desc.includes(w)); if (w2) return {ok:false, why:'mot « ' + w2 + ' » dans la description', kind:'exc', field:'desc', word:w2}; }
     }
   }
   return {ok:unknown ? null : true};
@@ -1058,7 +1061,7 @@ const levelOk = (f, v) => levelCheck(f, v).ok !== false;
 function levelsNamed(v){
   const ch = S.channels.find(c => c.id === v.ch);
   const cat = ch?.cat && S.categories.find(c => c.id === ch.cat);
-  return [[S.filters.global, 'Filtre global'], [ch?.cat && S.filters.cats[ch.cat], 'Catégorie ' + (cat?.name || '')], [S.filters.chans[v.ch], 'Filtre de la chaîne']].filter(x => x[0]);
+  return [[S.filters.global, 'Filtre global', 'global', ''], [ch?.cat && S.filters.cats[ch.cat], 'Catégorie ' + (cat?.name || ''), 'cat', ch?.cat], [S.filters.chans[v.ch], 'Filtre de la chaîne', 'chan', v.ch]].filter(x => x[0]);
 }
 function levelsFor(v){ return levelsNamed(v).map(x => x[0]); }
 function hash(t){ let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
@@ -1080,6 +1083,44 @@ function filterState(v){
   return {hidden:reasons.length > 0, reasons, unsure, aiWait};
 }
 function visible(v){ return !filterState(v).hidden; }
+
+// « Pourquoi masquée ? » : détail de chaque filtre qui s'applique à la vidéo, avec le mot trouvé surligné à sa place
+function excerpt(text, word){
+  const t = String(text || ''), n = norm(t), i = n.indexOf(word);
+  if (i < 0) return esc(t.slice(0, 160));
+  const a = Math.max(0, i - 60), b = Math.min(t.length, i + word.length + 60);
+  return (a ? '…' : '') + esc(t.slice(a, i)) + '<mark>' + esc(t.slice(i, i + word.length)) + '</mark>' + esc(t.slice(i + word.length, b)) + (b < t.length ? '…' : '');
+}
+function openWhy(id){
+  const v = allFeed(() => true).find(x => x.id === id) || Object.values(S.videos).flat().find(x => x.id === id);
+  if (!v) return;
+  const TL = {video:'Vidéo', short:'Short', live:'Live', 'video?':'Vidéo ou live (pas encore sûr)'};
+  const rows = levelsNamed(v).map(([f, name, kind, fid]) => {
+    const c = levelCheck(f, v);
+    const ai = f.ai ? S.aiCache[aiKey(f.ai, v.id)] : undefined;
+    let res, detail = '';
+    if (c.ok === false){
+      res = '<b style="color:var(--signal)">✗ Masque cette vidéo</b>';
+      if (c.kind === 'type') detail = `Ce filtre cache ${c.why.replace(' sont masqués', '').replace(' masqués', '')}, et cette vidéo est : <b>${esc(TL[v.type || 'video'])}</b>.`;
+      else if (c.kind === 'inc') detail = `Règle « Doit contenir » : <b>${esc(f.inc)}</b>. Aucun de ces mots n’est dans le titre ni dans la description.`;
+      else detail = `Règle « Masquer si contient » (${f.excIn === 'title' ? 'titre' : f.excIn === 'desc' ? 'description' : 'titre et description'}) : <b>${esc(f.exc)}</b>.<br>Mot trouvé : <b>« ${esc(c.word)} »</b> dans ${c.field === 'title' ? 'le titre' : 'la description'} :<div class="hit">${excerpt(c.field === 'title' ? v.title : v.desc, c.word)}</div>`;
+    } else if (f.ai && ai === 0){
+      res = '<b style="color:var(--signal)">✗ Masque cette vidéo (IA)</b>';
+      detail = `Règle IA : « ${esc(f.ai)} ». L’IA a jugé que cette vidéo ne correspond pas. <button class="linkbtn" data-act="whyAiRetry" data-id="${esc(aiKey(f.ai, v.id))}" data-vid="${esc(v.id)}">Redemander à l’IA</button>`;
+    } else if (c.ok === null) { res = '<b>? Pas encore vérifiable</b>'; detail = 'La description ou le type de la vidéo ne sont pas encore connus.'; }
+    else { res = '<span class="ok">✓ Laisse passer</span>'; if (f.ai && ai === undefined) detail = 'Tri IA en attente.'; }
+    return `<div class="whyrow"><div class="row" style="justify-content:space-between"><b>${esc(name)}</b>${res}</div>
+      ${detail ? `<p class="small" style="margin:6px 0">${detail}</p>` : ''}
+      <button class="linkbtn" data-act="fOpen" data-kind="${kind}" data-id="${esc(fid || '')}">Modifier ce filtre</button></div>`;
+  }).join('') || '<p class="muted">Aucun filtre ne s’applique à cette vidéo.</p>';
+  $('#sheet').innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Pourquoi cette vidéo est masquée">
+    <div class="shead"><div><h2 style="margin:0">Pourquoi masquée ?</h2><div class="muted small">${esc(v.title)}</div></div>
+    <button class="icon" data-act="fClose" aria-label="Fermer">✕</button></div>
+    <p class="muted small">${esc(TL[v.type || 'video'])} · ${esc(S.channels.find(c => c.id === v.ch)?.title || '')}</p>
+    ${rows}
+    <div class="row" style="margin-top:14px"><button data-act="whyWatch" data-id="${esc(ytUrl(v.id, v.type))}">Regarder quand même sur YouTube</button></div></div>`;
+  $('#sheet').classList.add('open'); focusSheet();
+}
 function filtersPayload(){
   return {global:cleanFilter(S.filters.global), cats:S.filters.cats, chans:S.filters.chans, chanCat:Object.fromEntries(S.channels.map(c => [c.id, c.cat || '']))};
 }
@@ -1928,6 +1969,9 @@ document.addEventListener('click', async e => {
     case 'refresh': refreshAll(true); break;
     case 'fOpen': openFilter(el.dataset.kind, id); break;
     case 'fClose': closeSheet(); break;
+    case 'why': openWhy(id); break;
+    case 'whyWatch': window.open(id, '_blank', 'noopener'); break;
+    case 'whyAiRetry': delete S.aiCache[id]; save(); closeSheet(); render(true); runAI(); toast('Je redemande à l’IA…'); break;
     case 'fSave': saveFilter(false); break;
     case 'fClear': saveFilter(true); break;
     case 'toggleHidden': S.showHidden = !S.showHidden; save(); render(); break;
