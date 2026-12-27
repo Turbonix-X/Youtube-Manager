@@ -419,7 +419,7 @@ main.keep{min-height:var(--keep-h)}
 
 <script>
 const KEY = 'monfil_v1';
-const SITE_VERSION = '27 déc. 2026, 15 h';
+const SITE_VERSION = '27 déc. 2026, 16 h';
 const API = 'https://www.googleapis.com/youtube/v3/';
 const defaults = () => ({workerUrl:'', apiKey:'', later:[], lists:[], push:false, theme:'auto', filters:{global:null, cats:{}, chans:{}}, aiCache:{}, showHidden:false, categories:[], channels:[], videos:{}, seen:{}, lastCheck:0, usage:null, sync:null, inbox:{}, vu:{}, notif:false, intervalSec:900, onlyNew:true, quota:{day:'', used:0}});
 const QUOTA_MAX = 10000, QUOTA_SAFE = 9500;
@@ -516,7 +516,7 @@ function cleanImport(d){
 }
 function scheduleSyncSafe(){ if (S.sync?.code) scheduleSync(); }
 // vérifie qu'une adresse est bien TON worker (et pas une page web quelconque qui répond 200)
-const WORKER_MIN = 12;
+const WORKER_MIN = 12;   // v13 conseillée : IA améliorée
 let workerErr = '', keyErr = '';
 async function checkWorker(u){
   let r;
@@ -1065,7 +1065,7 @@ function levelsNamed(v){
 }
 function levelsFor(v){ return levelsNamed(v).map(x => x[0]); }
 function hash(t){ let h = 5381; for (const c of String(t)) h = ((h << 5) + h + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
-const aiKey = (rule, id) => hash(rule) + ':' + id;
+const aiKey = (rule, id) => hash('ia2:' + rule) + ':' + id;   // « ia2 » : nouvelles décisions avec l'IA améliorée (les anciens refus sont oubliés)
 let aiBusy = false, aiOff = false, aiWarned = false;
 // état complet d'une vidéo face à tes filtres : masquée (et pourquoi), ou visible mais pas encore vérifiable
 function filterState(v){
@@ -1141,7 +1141,7 @@ async function runAI(){
   try {
     for (const [rule, list] of jobs) for (let i = 0; i < list.length && calls < 6; i += 10){
       const chunk = list.slice(i, i + 10); calls++;
-      const res = await wkPost('ai', {rule, items:chunk.map(v => ({id:v.id, title:v.title, desc:(v.desc || '').slice(0, 300)}))});
+      const res = await wkPost('ai', {rule, items:chunk.map(v => ({id:v.id, title:v.title, desc:(v.desc || '').slice(0, 500)}))});
       const ok = new Set(res.ok || []);
       for (const v of chunk) S.aiCache[aiKey(rule, v.id)] = ok.has(v.id) ? 1 : 0;
       changed = true;

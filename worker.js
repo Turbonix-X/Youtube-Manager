@@ -21,12 +21,13 @@
 // Compatibilité : le site (version du 26 déc. 2026 et après) demande ce worker en version 12 minimum.
 // Ordre conseillé : recoller d'abord ce worker, puis rouvrir le site.
 
-const VERSION = 12;          // le site vérifie ce numéro pour savoir si ton worker est à jour
+const VERSION = 13;          // le site vérifie ce numéro pour savoir si ton worker est à jour
 const MAX_CHANNELS = 24;   // 2 lectures par chaîne (vidéos + lives) ; le plan gratuit autorise 50 requêtes sortantes par appel
 const CRON_BATCH = 16;     // chaînes vérifiées par minute (on tourne si tu en as plus)
 const MAX_PUSH = 6;        // notifications envoyées au maximum par minute
 const MAX_AI = 4;          // appels à l'IA au maximum par minute (vérification automatique)
-const AI_MODELS = ['@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.2-3b-instruct'];
+// le plus intelligent d'abord (70B), puis des modèles plus petits si celui-ci ne répond pas
+const AI_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/meta/llama-3.1-8b-instruct-fast', '@cf/meta/llama-3.1-8b-instruct'];
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (compatible; MonFil/2.0)',
   'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
@@ -679,24 +680,40 @@ export async function applyFilters(env, F, vids, budget) {
   }
   return { pass, hold, unsure };
 }
+// Mots de la règle qui comptent (« seulement les vidéos horreur » -> « horreur »)
+const AI_STOP = new Set('seulement uniquement juste que qui les des une un le la de du et ou en avec pour sur dans videos video vidéos vidéo shorts short lives live chaine chaines contenu contenus parle parlent parlant sujet sujets theme themes type genre style garder garde montre montrer afficher affiche veux voudrais aime'.split(' '));
+const AI_NEG = /\b(pas|sans|aucun|aucune|jamais|ni|sauf|except|exclu|exclure|masque|masquer|cache|cacher|enleve|enlever|retire|retirer|evite|eviter|no|not|without|hide)\b/;
+const stem = w => w.length > 5 ? w.slice(0, w.length - 2) : w;      // horreur/horreurs, gaming/game…
+export function ruleKeywords(rule) {
+  const n = norm(rule);
+  if (AI_NEG.test(n)) return [];                                       // règle négative : pas de raccourci, l'IA décide
+  return [...new Set(n.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !AI_STOP.has(w)).map(stem))];
+}
 export async function aiJudge(env, rule, items) {
   rule = String(rule || '').slice(0, 300);
   items = (Array.isArray(items) ? items : []).slice(0, 10).map(v => ({ id: String(v.id || ''), title: String(v.title || '').slice(0, 200), desc: String(v.desc || '') }));
   if (!rule || !items.length) return [];
-  const list = items.map((v, i) => `${i + 1}. ${v.title} — ${v.desc.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n');
+  // 1) raccourci sûr : si le titre ou la description contient un mot important de la règle (ex. « horreur »), la vidéo correspond
+  const keys = ruleKeywords(rule);
+  const sure = new Set(keys.length ? items.filter(v => { const t = norm(v.title + ' ' + v.desc); return keys.some(k => t.includes(k)); }).map(v => v.id) : []);
+  const rest = items.filter(v => !sure.has(v.id));
+  if (!rest.length) return [...sure];
+  // 2) les autres : on demande à l'IA, une réponse OUI/NON par vidéo
+  const list = rest.map((v, i) => `${i + 1}. Titre : ${v.title}\n   Description : ${v.desc.replace(/\s+/g, ' ').slice(0, 500) || '(aucune)'}`).join('\n');
   const messages = [
-    { role: 'system', content: "Tu tries des vidéos YouTube selon le critère de l'utilisateur. Réponds UNIQUEMENT avec les numéros des vidéos qui correspondent au critère, séparés par des virgules (exemple : 1, 3). Si aucune ne correspond, réponds AUCUNE." },
-    { role: 'user', content: `Critère : ${rule}\n\nVidéos :\n${list}` },
+    { role: 'system', content: "Tu aides à trier des vidéos YouTube selon le souhait de l'utilisateur. Pour CHAQUE vidéo, décide si elle correspond au critère en te basant sur le titre, la description, les mots-clés, les hashtags et le genre évident de la vidéo. Un mot du critère (ou un synonyme, ou sa traduction anglaise) présent dans le titre ou la description veut dire OUI. En cas de doute, réponds OUI. Réponds uniquement avec une ligne par vidéo, au format « numéro: OUI » ou « numéro: NON », sans rien d'autre." },
+    { role: 'user', content: `Critère de l'utilisateur : « ${rule} »\n\nVidéos :\n${list}` },
   ];
   let out, last;
   for (const m of AI_MODELS) {
-    try { out = await env.AI.run(m, { messages, max_tokens: 60, temperature: 0 }); break; } catch (e) { last = e; }
+    try { out = await env.AI.run(m, { messages, max_tokens: 20 + rest.length * 8, temperature: 0 }); if (out) break; } catch (e) { last = e; }
   }
   if (!out) throw last || new Error('IA indisponible');
   const txt = String(out.response ?? out.result?.response ?? '');
-  if (/aucune/i.test(txt) && !/\d/.test(txt)) return [];
-  const nums = new Set((txt.match(/\d+/g) || []).map(Number));
-  return items.filter((v, i) => nums.has(i + 1)).map(v => v.id);
+  const no = new Set(), yes = new Set();
+  for (const m of txt.matchAll(/(\d+)\s*[:.)-]\s*(oui|non|yes|no)/gi)) (/^(non|no)$/i.test(m[2]) ? no : yes).add(+m[1]);
+  // une vidéo sans réponse claire est gardée (on préfère montrer une vidéo de trop que rater la bonne)
+  return [...sure, ...rest.filter((v, i) => !no.has(i + 1)).map(v => v.id)];
 }
 
 /* ---------- Web Push (VAPID + chiffrement aes128gcm) ---------- */
